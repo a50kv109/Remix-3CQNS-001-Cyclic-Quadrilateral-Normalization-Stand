@@ -1,13 +1,13 @@
 {
   "pgsVersion": "0.1",
-  "passportId": "pgs_cqns_1790936038625_hsnmq",
+  "passportId": "pgs_cqns_1792397366474_1ec77",
   "transferMode": "EXACT_STATE",
   "generator": {
     "name": "CQNS-001 Normalization Stand",
     "version": "0.1.0",
     "standId": "cyclic-quadrilateral-normalization-stand"
   },
-  "timestamp": "2026-10-02T10:13:58.625Z",
+  "timestamp": "2026-10-19T08:09:26.474Z",
   "units": {
     "length": "mm",
     "angle": "rad"
@@ -236,6 +236,6 @@
   "sourceClaim": {
     "verified": true,
     "engine": "CQNS-GeometryCore",
-    "timestamp": "2026-10-02T10:13:58.625Z"
+    "timestamp": "2026-10-19T08:09:26.474Z"
   }
 }

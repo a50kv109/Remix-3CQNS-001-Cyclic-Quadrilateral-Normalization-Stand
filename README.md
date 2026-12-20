@@ -4,6 +4,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-blue.svg)](./tsconfig.json)
 [![Tests](https://img.shields.io/badge/Regression%20Suites-27%20Passing-emerald.svg)](./remix2/tests)
 [![PGS Specification](https://img.shields.io/badge/PGS--2D-Schema%200.1%20(EXACT__STATE)-green.svg)](./TEST_01_BASIC_CYCLIC_QUADRILATERAL.pgs.json)
+[![Geometry Graph KB](https://img.shields.io/badge/Knowledge%20Base-Geometry%20Graph%20v1.0-blueviolet.svg)](./GEOMETRY_GRAPH_KNOWLEDGE_BASE.md)
 
 ## 1. Overview
 
