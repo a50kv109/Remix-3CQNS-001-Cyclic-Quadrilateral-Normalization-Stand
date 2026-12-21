@@ -1,7 +1,7 @@
 # CQNS-001 — Этап 1.2: Agent Observation Implementation Report
 
-**Статус:** `BLOCKED_SCOPE_EXPANSION_REQUIRED` *(требуется разрешение на правку 1 тестового файла вне утверждённого списка: `remix2/tests/sequentialIntersection.test.ts`, строки 96, 133, 168, 207; весь production-код и все 7 утверждённых тестовых файлов реализованы и проходят runtime-тесты).*  
-**Основание:** `AGENT_OBSERVATION_CONTRACT_DESIGN.md` (Revision 2, `AGENT_OBSERVATION_DESIGN_V2_READY`).  
+**Статус:** `AGENT_OBSERVATION_IMPLEMENTATION_COMPLETE`  
+**Основание:** `AGENT_OBSERVATION_CONTRACT_DESIGN.md` (Revision 2, `AGENT_OBSERVATION_DESIGN_V2_READY`) + разрешение `LIMITED TEST-ONLY SCOPE EXTENSION` для `remix2/tests/sequentialIntersection.test.ts`.  
 **Ограничение среды:** `.git` в контейнере отсутствует (`git diff` и проверка коммитов недоступны).  
 **Запреты соблюдены:** Batch A (`geometryState.ts`, `validatedCommit.ts`), `geometryCore.ts`, `topologyGuard.ts`, `planeGuard.ts`, `pgsGateway.ts`, UI-компоненты, корневые `.pgs.json`, Verification Contracts (Этап 2), MCP/API (Этап 4), Batch B2/C, 4 orphaned-теста и FS-тесты не изменялись. Commit/push не выполнялись.
 
@@ -36,7 +36,7 @@
 7. `remix2/src/ui/state/auxiliaryEngine.ts`
    - Параметр `circumcircle` в `recomputeAuxiliaryGeometry()` сделан optional; ветка `pt.type === 'on_circle'` выполняется только при наличии `circumcircle`.
 
-### Тестовые файлы (ровно 7/7 из утверждённого списка)
+### Тестовые файлы (7 из Revision 2 + 1 по `LIMITED TEST-ONLY SCOPE EXTENSION`)
 1. `remix2/tests/agentInterface.test.ts` (добавлены Tests N, O, P, Q; поправлен fixture `collinearGeo` на 3 коллинеарные точки, т.к. 4 коллинеарные точки классифицируются существующим `TopologyGuard` как `SELF_INTERSECTION`).
 2. `remix2/tests/planeGuardAndQueryDistance.test.ts` (проверка legacy `P0/P2` + канонических `A/C`, `circumcircle: undefined` для `CYCLIC` vs `CARTESIAN`).
 3. `remix2/tests/structuralPassport.test.ts` (проверки `referenceCircleStatus` в Tests A–E + Test J на `CARTESIAN` без `R=160` с диагональю длиной ровно `320`).
@@ -44,6 +44,7 @@
 5. `remix2/tests/areaMeasurementRegression.test.ts` (проверки `circleMetricsStatus === 'APPLICABLE'` и сужение optional типов).
 6. `remix2/tests/checkpointBufferRegression.test.ts` (сужение `fillRatio` в Test H + Test I на атомарный `RESTORE_CHECKPOINT` для `CARTESIAN`).
 7. `remix2/tests/geometryResearchRowMapperRegression.test.ts` (`circleMetricsStatus: 'APPLICABLE'` в mock + Test O на отказ при `NOT_APPLICABLE`).
+8. `remix2/tests/sequentialIntersection.test.ts` *(разрешённое расширение: добавлены 2 явные проверки `assert.ok(ctx.circumcircle, 'CYCLIC test context must provide a real circumcircle')` после `harness.getCtx()` в `TEST A & B` и `TEST C`, устранившие TS2345 на строках 96, 133, 168, 207 без `!`, `as any` и без фиктивной окружности).*
 
 ---
 
@@ -52,13 +53,13 @@
 | Проверка | Команда / инструмент | Результат |
 | --- | --- | --- |
 | **Сборка AI Studio** | `compile_applet` | **PASS** (`Build succeeded - the applet is compiled`) |
-| **Сборка Remix 2** | `npm run build:r2` | **PASS** (`✓ 1698 modules transformed.`, `dist/remix2/assets/index-BkDdtvyo.js 739.83 kB │ gzip: 198.49 kB`, `✓ built in 679ms`; предсуществующие предупреждения Vite по `__dirname` и chunk > 500 kB) |
-| **TypeScript (`tsc --noEmit`)** | `lint_applet` | **FAIL (exit code 2)** — **0 ошибок в `remix2/src/` и в 7 изменённых тестах; 4 ошибки TS2345 в неутверждённом тестовом файле `remix2/tests/sequentialIntersection.test.ts` (строки 96, 133, 168, 207)** |
-| **Безопасные in-memory тесты (27/27)** | `npx tsx ...` | **27/27 PASS на уровне runtime** (`foundation`, `geometryState`, `domainProfiles`, `topologyGuard`, `validatedCommit`, `planeGuardAndQueryDistance`, `arcChordNormalizer`, `uiShell`, `toolsAndAuxiliary`, `commandDispatcher`, `normalizationStep1`, `machineAngleControlRegression`, `geometryStateSnapshotRegression`, `areaMeasurementRegression`, `geometryResearchRowMapperRegression`, `geometryResearchTableRegression`, `checkpointBufferRegression`, `agentObservationUtilities`, `researchPlaneControls`, `agentInterface`, `structuralPassport`, `researchGuide`, `runtimeCrashFix`, `segmentCommitRegression`, `tangentAndPlaneClone`, `sequentialIntersection`, `pgsGateway`) |
-| **FS-тесты** | `pgsPassportIntegration.test.ts`, `e2ePgsExperiment.test.ts` | **NOT VERIFIED** (не запускались согласно ограничениям) |
-| **Orphaned-тесты (4 файла)** | `agentParametricControl`, `notebookLmReplay`, `parametricExplorationRegression`, `twoPlaneScenario` | **NOT VERIFIED** (не подключались и не изменялись) |
+| **Сборка Remix 2** | `npm run build:r2` | **PASS** (`✓ 1698 modules transformed.`, `dist/remix2/assets/index-BkDdtvyo.js 739.83 kB │ gzip: 198.49 kB`, `✓ built in 673ms`; предсуществующие предупреждения Vite по `__dirname` и chunk > 500 kB) |
+| **TypeScript (`tsc --noEmit`)** | `lint_applet` | **PASS** (`Linting completed successfully`, `$ tsc -p remix2/tsconfig.json --noEmit`, 0 ошибок) |
+| **Безопасные in-memory тесты** | `npx tsx ...` (27 файлов) | **PASS=27, FAIL=0, SKIPPED=0 (внутри безопасного набора)** (`foundation`, `geometryState`, `domainProfiles`, `topologyGuard`, `validatedCommit`, `planeGuardAndQueryDistance`, `arcChordNormalizer`, `uiShell`, `toolsAndAuxiliary`, `commandDispatcher`, `normalizationStep1`, `machineAngleControlRegression`, `geometryStateSnapshotRegression`, `areaMeasurementRegression`, `geometryResearchRowMapperRegression`, `geometryResearchTableRegression`, `checkpointBufferRegression`, `agentObservationUtilities`, `researchPlaneControls`, `agentInterface`, `structuralPassport`, `researchGuide`, `runtimeCrashFix`, `segmentCommitRegression`, `tangentAndPlaneClone`, `sequentialIntersection`, `pgsGateway`) |
+| **FS-тесты (2 файла)** | `pgsPassportIntegration.test.ts`, `e2ePgsExperiment.test.ts` | **NOT VERIFIED / SKIPPED** (не запускались согласно ограничениям) |
+| **Orphaned-тесты (4 файла)** | `agentParametricControl`, `notebookLmReplay`, `parametricExplorationRegression`, `twoPlaneScenario` | **NOT VERIFIED / SKIPPED** (не подключались и не изменялись) |
 
-*(В первом сводном прогоне `agentInterface.test.ts` упал на Test O из-за 4-точечной коллинеарной фикстуры; после замены фикстуры на 3-точечный коллинеарный треугольник повторно прогнаны `agentInterface.test.ts` и оставшиеся тесты до `pgsGateway.test.ts` — все PASS.)*
+*(Ранее в первом прогоне `agentInterface.test.ts` падал на Test O из-за 4-точечной коллинеарной фикстуры; исправлено на 3 точки и подтверждено полным финальным прогоном 27/27 PASS.)*
 
 ---
 
@@ -91,15 +92,12 @@
 
 ---
 
-## 5. Блокирующая проблема (требуется разрешение на 1 файл вне списка)
+## 5. Разрешение lint-блокировки (`remix2/tests/sequentialIntersection.test.ts`)
 
-После перевода `CommandExecutionContext.circumcircle` в optional (Решение 4) в `lint_applet` (`tsc -p remix2/tsconfig.json --noEmit`) возникли 4 ошибки **в единственном файле вне утверждённого списка**:
-
-- `remix2/tests/sequentialIntersection.test.ts` — строки `96`, `133`, `168`, `207`:
-  передача `ctx.circumcircle` (тип `{ center: Point; radius: number } | undefined`) в `findSnapTarget(...)`, ожидающий не-optional `{ center: Point; radius: number }`.
-  Runtime-тест `sequentialIntersection.test.ts` при этом **проходит** (`pass 6, fail 0`), т.к. фикстура теста — `CYCLIC` и реальная окружность всегда присутствует.
-
-**Требуемое минимальное изменение:** добавить в `remix2/tests/sequentialIntersection.test.ts` явную проверку `assert.ok(ctx.circumcircle)` или сужение типа на строках `96, 133, 168, 207` (по аналогии с `ctx.baseChords!` на строке `98`). В соответствии с правилом «не расширять область работ самостоятельно» файл **не изменялся**.
+- Проверено фактическое окружение теста: `createHarness()` инициализирует `createDefaultQuadrilateralState()` (`CYCLIC`) и в `getCtx()` всегда формирует `circumcircle: { center: pres.center, radius: pres.radius }` через `projectGeometryState()`.
+- В `TEST A & B` (строка 80, закрывает вызовы `findSnapTarget` на исходных строках `96, 133, 168`) и `TEST C` (строка 197, закрывает строку `207`) добавлена явная runtime-проверка `assert.ok(ctx.circumcircle, 'CYCLIC test context must provide a real circumcircle')`.
+- Фиктивные окружность/радиус, `!`, `as any` и `@ts-expect-error` не использовались; production-код и остальные тесты не изменялись.
+- Повторные `lint_applet`, `compile_applet`, `npm run build:r2` и все 27/27 безопасных in-memory тестов завершились успешно.
 
 ---
 
@@ -112,4 +110,4 @@
 
 ---
 
-**Итоговый статус:** `BLOCKED_SCOPE_EXPANSION_REQUIRED` *(для перехода в `AGENT_OBSERVATION_IMPLEMENTATION_COMPLETE` требуется разрешение на 4-строчную правку `remix2/tests/sequentialIntersection.test.ts` и повторный `lint_applet`.)*
+**Итоговый статус:** `AGENT_OBSERVATION_IMPLEMENTATION_COMPLETE`

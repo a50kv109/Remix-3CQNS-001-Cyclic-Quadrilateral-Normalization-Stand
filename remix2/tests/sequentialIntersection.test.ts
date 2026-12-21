@@ -77,6 +77,7 @@ describe('R3 Sequential Intersection & Candidate Scanner Suite', () => {
   it('TEST A & B — Sequential Intersections (I₁ -> I₂ -> I₃) and New Geometry Visibility', () => {
     const harness = createHarness();
     const ctx = harness.getCtx();
+    assert.ok(ctx.circumcircle, 'CYCLIC test context must provide a real circumcircle');
 
     // 1. Construct pair 1: Segment S1 (A -> H) and Segment S2 (B -> G) crossing at (0, 80)
     const resPtH = harness.exec({ type: 'CONSTRUCT_POINT', x: -113.14, y: 46.86, pointType: 'free' });
@@ -195,6 +196,7 @@ describe('R3 Sequential Intersection & Candidate Scanner Suite', () => {
   it('TEST C — Intersection OFF Must Mean Zero Candidates', () => {
     const harness = createHarness();
     const ctx = harness.getCtx();
+    assert.ok(ctx.circumcircle, 'CYCLIC test context must provide a real circumcircle');
 
     // Construct diagonal pair
     harness.exec({ type: 'CONSTRUCT_DIAGONAL', sourceVertexId: 'A' });
