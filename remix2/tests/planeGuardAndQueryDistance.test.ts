@@ -577,4 +577,87 @@ console.log('Running M1 Batch B1 Plane Guard & QUERY_DISTANCE Tests...');
   console.log('✓ 11. B1 Remediation: null/undefined ctx & command + honest diagnostics verified.');
 }
 
-console.log('ALL M1 BATCH B1 TESTS PASSED (11/11).');
+// 12. B1 Final Diagnostic Consistency: partial CommandExecutionContext + agentInterface commandType: null
+{
+  const geo = createDefaultQuadrilateralState();
+  const aux = createEmptyAuxiliaryState();
+  const prevGeoSnap = JSON.stringify(geo.canonicalInputs);
+  const prevAuxSnap = JSON.stringify(aux);
+  const validCtx = buildContext(geo, aux, { planeId: 'PLANE_1', lifecycle: 'BUILDING' });
+  const validCmd: SemanticCommand = { type: 'SELECT', targetId: 'A', targetType: 'vertex' };
+
+  // Valid plane, missing canonicalVertices and auxiliaryState
+  const planeOnly = dispatchSemanticCommand(
+    validCmd,
+    { plane: { planeId: 'PLANE_1', lifecycle: 'BUILDING' } } as unknown as CommandExecutionContext
+  );
+  assert.strictEqual(planeOnly.status, 'ERROR');
+  assert.strictEqual(planeOnly.success, false);
+  assert.strictEqual(planeOnly.commandType, 'SELECT');
+  assert.strictEqual('updatedAuxiliaryState' in planeOnly, false);
+  assert.strictEqual('updatedGeometryState' in planeOnly, false);
+
+  // Valid plane & aux, missing canonicalVertices
+  const noVertices = dispatchSemanticCommand(
+    validCmd,
+    { ...validCtx, canonicalVertices: undefined } as unknown as CommandExecutionContext
+  );
+  assert.strictEqual(noVertices.status, 'ERROR');
+  assert.strictEqual(noVertices.success, false);
+  assert.strictEqual(noVertices.updatedAuxiliaryState, aux);
+  assert.strictEqual(noVertices.updatedGeometryState, geo);
+
+  // Valid plane & vertices & aux, invalid circumcircle
+  const badCircle = dispatchSemanticCommand(
+    validCmd,
+    { ...validCtx, circumcircle: { center: { id: 'O', x: NaN, y: 0 }, radius: 160 } } as unknown as CommandExecutionContext
+  );
+  assert.strictEqual(badCircle.status, 'ERROR');
+  assert.strictEqual(badCircle.success, false);
+  assert.strictEqual(badCircle.updatedAuxiliaryState, aux);
+
+  // Valid plane & vertices & circle, missing/malformed auxiliaryState
+  for (const badAux of [undefined, null, { points: [] }]) {
+    const res = dispatchSemanticCommand(
+      validCmd,
+      { ...validCtx, auxiliaryState: badAux } as unknown as CommandExecutionContext
+    );
+    assert.strictEqual(res.status, 'ERROR');
+    assert.strictEqual(res.success, false);
+    assert.strictEqual('updatedAuxiliaryState' in res, false);
+    assert.strictEqual(res.updatedGeometryState, geo);
+  }
+
+  // agentInterface: missing/unknown commandType must be null (never SELECT)
+  const session = makeSession('BUILDING');
+  const badPlaneNoCmd = dispatchAgentCommand(session, {
+    planeId: 'PLANE_X' as unknown as 'PLANE_1',
+    command: null as unknown as SemanticCommand
+  });
+  assert.strictEqual(badPlaneNoCmd.result.success, false);
+  assert.strictEqual(badPlaneNoCmd.result.errorCode, 'INVALID_PLANE');
+  assert.strictEqual(badPlaneNoCmd.result.commandType, null);
+
+  const missingCmd = dispatchAgentCommand(session, {
+    planeId: 'PLANE_1',
+    command: undefined as unknown as SemanticCommand
+  });
+  assert.strictEqual(missingCmd.result.success, false);
+  assert.strictEqual(missingCmd.result.errorCode, 'INVALID_COMMAND');
+  assert.strictEqual(missingCmd.result.commandType, null);
+
+  const unknownCmd = dispatchAgentCommand(session, {
+    planeId: 'PLANE_1',
+    command: { type: 'NOT_A_REAL_COMMAND' } as unknown as SemanticCommand
+  });
+  assert.strictEqual(unknownCmd.result.success, false);
+  assert.strictEqual(unknownCmd.result.errorCode, 'UNKNOWN_COMMAND');
+  assert.strictEqual(unknownCmd.result.commandType, null);
+
+  assert.strictEqual(JSON.stringify(geo.canonicalInputs), prevGeoSnap);
+  assert.strictEqual(JSON.stringify(aux), prevAuxSnap);
+
+  console.log('✓ 12. B1 Final Diagnostic Consistency verified (partial context + agentInterface null commandType).');
+}
+
+console.log('ALL M1 BATCH B1 TESTS PASSED (12/12).');

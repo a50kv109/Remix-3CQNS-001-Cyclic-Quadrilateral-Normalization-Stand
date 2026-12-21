@@ -193,6 +193,16 @@ try {
   const { result: resultM1 } = dispatchAgentCommand(sessionAfterF, invalidPlaneCmd);
   assert.strictEqual(resultM1.success, false);
   assert.strictEqual(resultM1.errorCode, 'INVALID_PLANE');
+  assert.strictEqual(resultM1.commandType, 'CONSTRUCT_POINT');
+
+  const invalidPlaneMissingCmd: any = {
+    planeId: 'PLANE_INVALID_999',
+    command: null
+  };
+  const { result: resultM1b } = dispatchAgentCommand(sessionAfterF, invalidPlaneMissingCmd);
+  assert.strictEqual(resultM1b.success, false);
+  assert.strictEqual(resultM1b.errorCode, 'INVALID_PLANE');
+  assert.strictEqual(resultM1b.commandType, null);
 
   const invalidCmdPayload: AgentCommand = {
     planeId: 'PLANE_1',
@@ -201,7 +211,17 @@ try {
   const { result: resultM2 } = dispatchAgentCommand(sessionAfterF, invalidCmdPayload);
   assert.strictEqual(resultM2.success, false);
   assert.strictEqual(resultM2.errorCode, 'INVALID_COMMAND');
-  console.log("✓ Test M: Invalid and rejected commands return deterministic AgentExecutionResult errors.");
+  assert.strictEqual(resultM2.commandType, null);
+
+  const unknownCmdPayload: any = {
+    planeId: 'PLANE_1',
+    command: { type: 'NON_EXISTENT_AGENT_COMMAND' }
+  };
+  const { result: resultM3 } = dispatchAgentCommand(sessionAfterF, unknownCmdPayload);
+  assert.strictEqual(resultM3.success, false);
+  assert.strictEqual(resultM3.errorCode, 'UNKNOWN_COMMAND');
+  assert.strictEqual(resultM3.commandType, null);
+  console.log("✓ Test M: Invalid and rejected commands return deterministic AgentExecutionResult errors with honest commandType.");
 
   console.log("\n🎉 ALL REMIX 3 AGENT INTERFACE TESTS PASSED SUCCESSFULLY! 🎉\n");
 } catch (error) {

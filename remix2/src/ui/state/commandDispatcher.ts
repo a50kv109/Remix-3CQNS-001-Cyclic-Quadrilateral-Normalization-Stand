@@ -255,6 +255,54 @@ export function resolveSegmentOrLine(
   return null;
 }
 
+function isValidAuxiliaryStateShape(value: unknown): value is AuxiliaryState {
+  if (!value || typeof value !== 'object') return false;
+  const aux = value as Partial<AuxiliaryState>;
+  return (
+    Array.isArray(aux.points) &&
+    Array.isArray(aux.segments) &&
+    Array.isArray(aux.lines) &&
+    Array.isArray(aux.circles) &&
+    Array.isArray(aux.measurements)
+  );
+}
+
+function validateExecutionContextShape(
+  ctx: CommandExecutionContext
+): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
+  const candidate = ctx as Partial<CommandExecutionContext>;
+  if (!Array.isArray(candidate.canonicalVertices)) {
+    return {
+      ok: false,
+      reason: 'Command rejected: CommandExecutionContext is missing canonicalVertices array.'
+    };
+  }
+  if (
+    !candidate.circumcircle ||
+    typeof candidate.circumcircle !== 'object' ||
+    typeof candidate.circumcircle.radius !== 'number' ||
+    !Number.isFinite(candidate.circumcircle.radius) ||
+    !candidate.circumcircle.center ||
+    typeof candidate.circumcircle.center !== 'object' ||
+    typeof candidate.circumcircle.center.x !== 'number' ||
+    !Number.isFinite(candidate.circumcircle.center.x) ||
+    typeof candidate.circumcircle.center.y !== 'number' ||
+    !Number.isFinite(candidate.circumcircle.center.y)
+  ) {
+    return {
+      ok: false,
+      reason: 'Command rejected: CommandExecutionContext is missing valid circumcircle data.'
+    };
+  }
+  if (!isValidAuxiliaryStateShape(candidate.auxiliaryState)) {
+    return {
+      ok: false,
+      reason: 'Command rejected: CommandExecutionContext is missing valid auxiliaryState.'
+    };
+  }
+  return { ok: true };
+}
+
 /**
  * Headless Semantic Command Dispatcher
  * Dispatches and executes an authorized SemanticCommand against the current geometric context.
@@ -299,9 +347,24 @@ export function dispatchSemanticCommand(
       errorCode: decision.errorCode,
       createdEntityIds: [],
       affectedEntityIds: [],
-      ...(currentAux !== undefined ? { updatedAuxiliaryState: currentAux } : {}),
+      ...(isValidAuxiliaryStateShape(currentAux) ? { updatedAuxiliaryState: currentAux } : {}),
       ...(currentGeo !== undefined ? { updatedGeometryState: currentGeo } : {}),
       message: decision.reason ?? `Command ${String(rawCommandType)} forbidden by Plane Guard`
+    };
+  }
+
+  // 3. Validate mandatory runtime structure of CommandExecutionContext before execution
+  const ctxShape = validateExecutionContextShape(ctx);
+  if (!ctxShape.ok) {
+    return {
+      status: 'ERROR',
+      commandType: reportedCommandType,
+      success: false,
+      createdEntityIds: [],
+      affectedEntityIds: [],
+      ...(isValidAuxiliaryStateShape(currentAux) ? { updatedAuxiliaryState: currentAux } : {}),
+      ...(currentGeo !== undefined ? { updatedGeometryState: currentGeo } : {}),
+      message: ctxShape.reason
     };
   }
 
@@ -1874,7 +1937,7 @@ export function dispatchSemanticCommand(
       const unhandled = command as { type: string };
       return {
         status: 'UNSUPPORTED',
-        commandType: (unhandled.type as SemanticCommandType) || 'SELECT',
+        commandType: reportedCommandType,
         success: false,
         createdEntityIds: [],
         affectedEntityIds: [],

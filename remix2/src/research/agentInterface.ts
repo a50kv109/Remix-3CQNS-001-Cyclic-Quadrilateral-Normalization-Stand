@@ -13,6 +13,7 @@ import { createGeometryStateSnapshot } from './index';
 import { dispatchSemanticCommand, CommandExecutionContext } from '../ui/state/commandDispatcher';
 import {
   authorizePlaneCommand,
+  getCommandOperationCategory,
   PlaneGuardErrorCode,
   PlaneGuardTarget
 } from './planeGuard';
@@ -62,7 +63,7 @@ export type AgentErrorCode =
 export interface AgentExecutionResult {
   readonly success: boolean;
   readonly planeId: PlaneAddress;
-  readonly commandType: SemanticCommandType;
+  readonly commandType: SemanticCommandType | null;
   readonly errorCode?: AgentErrorCode;
   readonly message?: string;
   readonly updatedStateVersion?: number;
@@ -167,6 +168,15 @@ export function dispatchAgentCommand(
   session: ResearchSession,
   agentCommand: AgentCommand
 ): { updatedSession: ResearchSession; result: AgentExecutionResult } {
+  const rawCommandType =
+    agentCommand?.command && typeof agentCommand.command === 'object'
+      ? (agentCommand.command as { type?: unknown }).type
+      : undefined;
+  const reportedCommandType: SemanticCommandType | null =
+    typeof rawCommandType === 'string' && getCommandOperationCategory(rawCommandType)
+      ? (rawCommandType as SemanticCommandType)
+      : null;
+
   const planeId = agentCommand.planeId;
   if (planeId !== 'PLANE_1' && planeId !== 'PLANE_2') {
     return {
@@ -174,20 +184,20 @@ export function dispatchAgentCommand(
       result: {
         success: false,
         planeId,
-        commandType: agentCommand.command?.type ?? 'SELECT',
+        commandType: reportedCommandType,
         errorCode: 'INVALID_PLANE',
         message: `Invalid planeId: ${planeId}`
       }
     };
   }
 
-  if (!agentCommand.command || !agentCommand.command.type) {
+  if (!agentCommand.command || typeof agentCommand.command !== 'object' || !agentCommand.command.type) {
     return {
       updatedSession: session,
       result: {
         success: false,
         planeId,
-        commandType: 'SELECT',
+        commandType: null,
         errorCode: 'INVALID_COMMAND',
         message: 'Command payload is invalid or missing type'
       }
@@ -223,9 +233,9 @@ export function dispatchAgentCommand(
       result: {
         success: false,
         planeId,
-        commandType: agentCommand.command.type,
+        commandType: reportedCommandType,
         errorCode: decision.errorCode ?? 'PLANE_FIXED_READ_ONLY',
-        message: decision.reason ?? `Command ${agentCommand.command.type} rejected by Plane Guard`
+        message: decision.reason ?? `Command ${String(agentCommand.command.type)} rejected by Plane Guard`
       }
     };
   }
@@ -240,9 +250,9 @@ export function dispatchAgentCommand(
       result: {
         success: false,
         planeId,
-        commandType: agentCommand.command.type,
+        commandType: reportedCommandType,
         errorCode: dispatchResult.errorCode ?? 'COMMAND_REJECTED',
-        message: dispatchResult.message || `Command ${agentCommand.command.type} rejected by dispatcher`
+        message: dispatchResult.message || `Command ${String(agentCommand.command.type)} rejected by dispatcher`
       }
     };
   }
