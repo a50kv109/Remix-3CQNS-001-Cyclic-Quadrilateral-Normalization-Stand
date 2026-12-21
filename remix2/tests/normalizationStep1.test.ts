@@ -159,6 +159,10 @@ let state = createEmptyAuxiliaryState();
     throughPointId: 'C'
   }, createContext(stateEmpty, 1000));
 
+  assert(res240.success, 'CONSTRUCT_PARALLEL (240) must succeed');
+  assert(res500.success, 'CONSTRUCT_PARALLEL (500) must succeed');
+  assert(res1000.success, 'CONSTRUCT_PARALLEL (1000) must succeed');
+
   const line240 = res240.updatedAuxiliaryState.lines[0];
   const line500 = res500.updatedAuxiliaryState.lines[0];
   const line1000 = res1000.updatedAuxiliaryState.lines[0];

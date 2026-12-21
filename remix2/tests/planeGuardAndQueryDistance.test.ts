@@ -268,7 +268,7 @@ console.log('Running M1 Batch B1 Plane Guard & QUERY_DISTANCE Tests...');
     assert.strictEqual(res.updatedGeometryState, geo, 'QUERY_DISTANCE must preserve geometryState ref');
     assert.strictEqual(res.updatedAuxiliaryState, aux, 'QUERY_DISTANCE must preserve auxiliaryState ref');
     assert.strictEqual(res.updatedGeometryState?.stateVersion, geo.stateVersion);
-    assert.strictEqual(res.updatedAuxiliaryState.measurements.length, 0);
+    assert.strictEqual(res.updatedAuxiliaryState?.measurements.length, 0);
     assert.strictEqual(typeof res.observation?.distanceMm, 'number');
     assert.ok((res.observation?.distanceMm ?? 0) > 0);
     assert.strictEqual(res.entityMeasurement?.entityType, 'distance_query');
@@ -301,7 +301,7 @@ console.log('Running M1 Batch B1 Plane Guard & QUERY_DISTANCE Tests...');
     buildContext(geo, aux, { planeId: 'PLANE_1', lifecycle: 'BUILDING' })
   );
   assert.strictEqual(b1.success, true);
-  assert.strictEqual(b1.updatedAuxiliaryState.measurements.length, 1);
+  assert.strictEqual(b1.updatedAuxiliaryState?.measurements.length, 1);
   assert.strictEqual(b1.createdEntityIds.length, 1);
 
   const b2 = dispatchSemanticCommand(
@@ -309,7 +309,7 @@ console.log('Running M1 Batch B1 Plane Guard & QUERY_DISTANCE Tests...');
     buildContext(geo, aux, { planeId: 'PLANE_2', lifecycle: 'BUILDING' })
   );
   assert.strictEqual(b2.success, true);
-  assert.strictEqual(b2.updatedAuxiliaryState.measurements.length, 1);
+  assert.strictEqual(b2.updatedAuxiliaryState?.measurements.length, 1);
 
   // Direct dispatcher on FIXED Plane 2
   const fDirect = dispatchSemanticCommand(
@@ -320,7 +320,7 @@ console.log('Running M1 Batch B1 Plane Guard & QUERY_DISTANCE Tests...');
   assert.strictEqual(fDirect.success, false);
   assert.strictEqual(fDirect.errorCode, 'PLANE_FIXED_READ_ONLY');
   assert.strictEqual(fDirect.updatedAuxiliaryState, aux);
-  assert.strictEqual(fDirect.updatedAuxiliaryState.measurements.length, 0);
+  assert.strictEqual(fDirect.updatedAuxiliaryState?.measurements.length, 0);
 
   // Agent interface on FIXED Plane 2
   const fixedSession = makeSession('FIXED');
@@ -356,7 +356,7 @@ console.log('Running M1 Batch B1 Plane Guard & QUERY_DISTANCE Tests...');
   assert.strictEqual(selRes.status, 'FORBIDDEN');
   assert.strictEqual(selRes.errorCode, 'PLANE_FIXED_READ_ONLY');
   assert.strictEqual(selRes.updatedAuxiliaryState, aux);
-  assert.strictEqual(selRes.updatedAuxiliaryState.selectedEntityId, null);
+  assert.strictEqual(selRes.updatedAuxiliaryState?.selectedEntityId, null);
   console.log('✓ 7. SELECT rejected on PLANE_2 / FIXED.');
 }
 
@@ -429,21 +429,152 @@ console.log('Running M1 Batch B1 Plane Guard & QUERY_DISTANCE Tests...');
   console.log('✓ 9. runParametricExploration mandatory Plane Context verified.');
 }
 
-// 10. RULER pure command routing helper
+// 10. RULER pure command routing helper (valid + fail-closed invalid contexts)
 {
-  assert.strictEqual(
-    resolveRulerCommandType({ planeId: 'PLANE_1', lifecycle: 'BUILDING' }),
-    'MEASURE_DISTANCE'
-  );
-  assert.strictEqual(
-    resolveRulerCommandType({ planeId: 'PLANE_2', lifecycle: 'BUILDING' }),
-    'MEASURE_DISTANCE'
-  );
-  assert.strictEqual(
-    resolveRulerCommandType({ planeId: 'PLANE_2', lifecycle: 'FIXED' }),
-    'QUERY_DISTANCE'
-  );
-  console.log('✓ 10. RULER command routing helper verified (BUILDING -> MEASURE_DISTANCE, FIXED -> QUERY_DISTANCE).');
+  const p1Route = resolveRulerCommandType({ planeId: 'PLANE_1', lifecycle: 'BUILDING' });
+  assert.strictEqual(p1Route.ok, true);
+  assert.strictEqual(p1Route.commandType, 'MEASURE_DISTANCE');
+  assert.strictEqual(p1Route.planeId, 'PLANE_1');
+  assert.strictEqual(p1Route.lifecycle, 'BUILDING');
+
+  const p2bRoute = resolveRulerCommandType({ planeId: 'PLANE_2', lifecycle: 'BUILDING' });
+  assert.strictEqual(p2bRoute.ok, true);
+  assert.strictEqual(p2bRoute.commandType, 'MEASURE_DISTANCE');
+  assert.strictEqual(p2bRoute.planeId, 'PLANE_2');
+  assert.strictEqual(p2bRoute.lifecycle, 'BUILDING');
+
+  const p2fRoute = resolveRulerCommandType({ planeId: 'PLANE_2', lifecycle: 'FIXED' });
+  assert.strictEqual(p2fRoute.ok, true);
+  assert.strictEqual(p2fRoute.commandType, 'QUERY_DISTANCE');
+  assert.strictEqual(p2fRoute.planeId, 'PLANE_2');
+  assert.strictEqual(p2fRoute.lifecycle, 'FIXED');
+
+  // Unknown planeId
+  const badPlaneRoute = resolveRulerCommandType({
+    planeId: 'PLANE_3' as unknown as PlaneGuardTarget['planeId'],
+    lifecycle: 'BUILDING'
+  });
+  assert.strictEqual(badPlaneRoute.ok, false);
+  assert.strictEqual(badPlaneRoute.errorCode, 'INVALID_PLANE');
+  assert.strictEqual(badPlaneRoute.planeId, null);
+  assert.strictEqual(badPlaneRoute.lifecycle, 'BUILDING');
+  assert.strictEqual('commandType' in badPlaneRoute, false);
+
+  // Unknown lifecycle
+  const badLifecycleRoute = resolveRulerCommandType({
+    planeId: 'PLANE_2',
+    lifecycle: 'LOCKED' as unknown as PlaneGuardTarget['lifecycle']
+  });
+  assert.strictEqual(badLifecycleRoute.ok, false);
+  assert.strictEqual(badLifecycleRoute.errorCode, 'INVALID_LIFECYCLE');
+  assert.strictEqual(badLifecycleRoute.planeId, 'PLANE_2');
+  assert.strictEqual(badLifecycleRoute.lifecycle, null);
+  assert.strictEqual('commandType' in badLifecycleRoute, false);
+
+  // Forbidden combination PLANE_1 / FIXED
+  const p1FixedRoute = resolveRulerCommandType({ planeId: 'PLANE_1', lifecycle: 'FIXED' });
+  assert.strictEqual(p1FixedRoute.ok, false);
+  assert.strictEqual(p1FixedRoute.errorCode, 'INVALID_LIFECYCLE');
+  assert.strictEqual(p1FixedRoute.planeId, 'PLANE_1');
+  assert.strictEqual(p1FixedRoute.lifecycle, 'FIXED');
+  assert.strictEqual('commandType' in p1FixedRoute, false);
+
+  // Missing target (null / undefined)
+  for (const missingTarget of [null, undefined]) {
+    const missingRoute = resolveRulerCommandType(missingTarget);
+    assert.strictEqual(missingRoute.ok, false);
+    assert.strictEqual(missingRoute.errorCode, 'INVALID_PLANE');
+    assert.strictEqual(missingRoute.planeId, null);
+    assert.strictEqual(missingRoute.lifecycle, null);
+    assert.strictEqual('commandType' in missingRoute, false);
+  }
+
+  console.log('✓ 10. RULER command routing helper verified (valid + fail-closed invalid contexts).');
 }
 
-console.log('ALL M1 BATCH B1 TESTS PASSED (10/10).');
+// 11. B1 Remediation: null/undefined ctx & command, zero placeholder diagnostics
+{
+  const geo = createDefaultQuadrilateralState();
+  const aux = createEmptyAuxiliaryState();
+  const prevGeoSnap = JSON.stringify(geo.canonicalInputs);
+  const prevAuxSnap = JSON.stringify(aux);
+  const validCtx = buildContext(geo, aux, { planeId: 'PLANE_1', lifecycle: 'BUILDING' });
+  const validCmd: SemanticCommand = { type: 'MEASURE_DISTANCE', p1Id: 'A', p2Id: 'C' };
+
+  // null / undefined ctx must NOT throw TypeError and must NOT fabricate state
+  for (const badCtx of [null, undefined]) {
+    const res = dispatchSemanticCommand(
+      validCmd,
+      badCtx as unknown as CommandExecutionContext
+    );
+    assert.strictEqual(res.status, 'FORBIDDEN');
+    assert.strictEqual(res.success, false);
+    assert.strictEqual(res.errorCode, 'INVALID_PLANE');
+    assert.strictEqual(res.commandType, 'MEASURE_DISTANCE');
+    assert.strictEqual('updatedAuxiliaryState' in res, false, 'Missing ctx must not include updatedAuxiliaryState');
+    assert.strictEqual('updatedGeometryState' in res, false, 'Missing ctx must not include updatedGeometryState');
+    assert.deepStrictEqual(res.createdEntityIds, []);
+    assert.deepStrictEqual(res.affectedEntityIds, []);
+  }
+
+  // null / undefined command must NOT report placeholder SELECT
+  for (const badCmd of [null, undefined]) {
+    const res = dispatchSemanticCommand(
+      badCmd as unknown as SemanticCommand,
+      validCtx
+    );
+    assert.strictEqual(res.status, 'FORBIDDEN');
+    assert.strictEqual(res.success, false);
+    assert.strictEqual(res.errorCode, 'UNKNOWN_COMMAND');
+    assert.strictEqual(res.commandType, null, 'Missing command must not fabricate commandType SELECT');
+    assert.notStrictEqual(res.commandType, 'SELECT');
+    assert.strictEqual(res.updatedAuxiliaryState, aux);
+    assert.strictEqual(res.updatedGeometryState, geo);
+  }
+
+  // Unknown command string must NOT report placeholder SELECT
+  const unknownCmdRes = dispatchSemanticCommand(
+    { type: 'DEFINITELY_NOT_A_COMMAND' } as unknown as SemanticCommand,
+    validCtx
+  );
+  assert.strictEqual(unknownCmdRes.status, 'FORBIDDEN');
+  assert.strictEqual(unknownCmdRes.errorCode, 'UNKNOWN_COMMAND');
+  assert.strictEqual(unknownCmdRes.commandType, null);
+  assert.notStrictEqual(unknownCmdRes.commandType, 'SELECT');
+  assert.strictEqual(unknownCmdRes.updatedAuxiliaryState, aux);
+  assert.strictEqual(unknownCmdRes.updatedGeometryState, geo);
+
+  // Both command and ctx missing
+  const bothNull = dispatchSemanticCommand(
+    null as unknown as SemanticCommand,
+    null as unknown as CommandExecutionContext
+  );
+  assert.strictEqual(bothNull.status, 'FORBIDDEN');
+  assert.strictEqual(bothNull.errorCode, 'INVALID_PLANE');
+  assert.strictEqual(bothNull.commandType, null);
+  assert.strictEqual('updatedAuxiliaryState' in bothNull, false);
+  assert.strictEqual('updatedGeometryState' in bothNull, false);
+
+  // Plane Guard missing target must NOT report placeholder PLANE_1 / BUILDING
+  for (const missingTarget of [null, undefined]) {
+    const opDecision = authorizePlaneOperation(missingTarget, 'READ_ONLY');
+    assert.strictEqual(opDecision.allowed, false);
+    assert.strictEqual(opDecision.errorCode, 'INVALID_PLANE');
+    assert.strictEqual(opDecision.planeId, null);
+    assert.strictEqual(opDecision.lifecycle, null);
+
+    const cmdDecision = authorizePlaneCommand(missingTarget, 'QUERY_DISTANCE');
+    assert.strictEqual(cmdDecision.allowed, false);
+    assert.strictEqual(cmdDecision.errorCode, 'INVALID_PLANE');
+    assert.strictEqual(cmdDecision.planeId, null);
+    assert.strictEqual(cmdDecision.lifecycle, null);
+  }
+
+  // State immutability across all rejections
+  assert.strictEqual(JSON.stringify(geo.canonicalInputs), prevGeoSnap);
+  assert.strictEqual(JSON.stringify(aux), prevAuxSnap);
+
+  console.log('✓ 11. B1 Remediation: null/undefined ctx & command + honest diagnostics verified.');
+}
+
+console.log('ALL M1 BATCH B1 TESTS PASSED (11/11).');

@@ -404,7 +404,12 @@ export const GeometryCanvas: React.FC<GeometryCanvasProps> = ({
     // 4. RULER TOOL (Линейка)
     // ==========================================
     if (isTool('RULER')) {
-      const rulerCmdType = resolveRulerCommandType(getPlaneTarget());
+      const rulerRoute = resolveRulerCommandType(getPlaneTarget());
+      if (!rulerRoute.ok) {
+        showToast(rulerRoute.reason);
+        return;
+      }
+      const rulerCmdType = rulerRoute.commandType;
       const isReadOnlyRuler = rulerCmdType === 'QUERY_DISTANCE';
       const isExistingPointSnap =
         snap?.entityType === 'vertex' ||

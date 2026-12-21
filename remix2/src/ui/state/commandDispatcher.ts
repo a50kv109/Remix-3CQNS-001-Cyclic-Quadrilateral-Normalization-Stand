@@ -41,6 +41,7 @@ import { GeometryStateSnapshot } from '../../types/snapshot';
 import { createGeometryStateSnapshot } from '../../research/index';
 import {
   authorizePlaneCommand,
+  getCommandOperationCategory,
   PlaneGuardTarget,
   PlaneGuardErrorCode
 } from '../../research/planeGuard';
@@ -89,15 +90,10 @@ export interface EntityMeasurementResult {
   readonly status: 'SUCCESS' | 'MEASUREMENT_UNAVAILABLE' | 'ENTITY_NOT_FOUND';
 }
 
-export interface CommandExecutionResult {
-  readonly status: CommandExecutionStatus;
-  readonly commandType: SemanticCommandType;
-  readonly success: boolean;
+interface CommandExecutionResultBase {
   readonly createdEntityIds: readonly string[];
   readonly affectedEntityIds: readonly string[];
-  readonly updatedAuxiliaryState: AuxiliaryState;
   readonly updatedGeometryState?: UniversalGeometryState;
-  readonly errorCode?: PlaneGuardErrorCode;
   readonly message?: string;
   readonly observation?: {
     readonly distanceMm?: number;
@@ -108,6 +104,26 @@ export interface CommandExecutionResult {
   readonly snapshot?: GeometryStateSnapshot;
   readonly entityMeasurement?: EntityMeasurementResult;
 }
+
+export interface CommandExecutionSuccessResult extends CommandExecutionResultBase {
+  readonly status: 'SUCCESS';
+  readonly commandType: SemanticCommandType;
+  readonly success: true;
+  readonly updatedAuxiliaryState: AuxiliaryState;
+  readonly errorCode?: undefined;
+}
+
+export interface CommandExecutionFailureResult extends CommandExecutionResultBase {
+  readonly status: Exclude<CommandExecutionStatus, 'SUCCESS'>;
+  readonly commandType: SemanticCommandType | null;
+  readonly success: false;
+  readonly updatedAuxiliaryState?: AuxiliaryState;
+  readonly errorCode?: PlaneGuardErrorCode;
+}
+
+export type CommandExecutionResult =
+  | CommandExecutionSuccessResult
+  | CommandExecutionFailureResult;
 
 /**
  * Resolves any point by ID from canonical vertices, center O, or auxiliary points.
@@ -247,21 +263,44 @@ export function dispatchSemanticCommand(
   command: SemanticCommand,
   ctx: CommandExecutionContext
 ): CommandExecutionResult {
-  const currentAux = ctx.auxiliaryState;
-  const rawCommandType = command?.type;
+  const hasValidCommandObject = Boolean(command && typeof command === 'object');
+  const rawCommandType = hasValidCommandObject
+    ? (command as { type?: unknown }).type
+    : undefined;
+  const reportedCommandType: SemanticCommandType | null =
+    typeof rawCommandType === 'string' && getCommandOperationCategory(rawCommandType)
+      ? (rawCommandType as SemanticCommandType)
+      : null;
 
-  // Fail-closed centralized Plane Guard authorization BEFORE any command execution
-  const decision = authorizePlaneCommand(ctx?.plane, rawCommandType);
+  // 1. Validate context object BEFORE dereferencing any property
+  if (!ctx || typeof ctx !== 'object') {
+    const decision = authorizePlaneCommand(undefined, rawCommandType);
+    return {
+      status: 'FORBIDDEN',
+      commandType: reportedCommandType,
+      success: false,
+      errorCode: decision.errorCode ?? 'INVALID_PLANE',
+      createdEntityIds: [],
+      affectedEntityIds: [],
+      message: 'Command rejected: missing or invalid CommandExecutionContext.'
+    };
+  }
+
+  const currentAux = ctx.auxiliaryState;
+  const currentGeo = ctx.geometryState;
+
+  // 2. Fail-closed centralized Plane Guard authorization BEFORE any command execution
+  const decision = authorizePlaneCommand(ctx.plane, rawCommandType);
   if (!decision.allowed) {
     return {
       status: 'FORBIDDEN',
-      commandType: (rawCommandType ?? 'SELECT') as SemanticCommandType,
+      commandType: reportedCommandType,
       success: false,
       errorCode: decision.errorCode,
       createdEntityIds: [],
       affectedEntityIds: [],
-      updatedAuxiliaryState: currentAux,
-      updatedGeometryState: ctx?.geometryState,
+      ...(currentAux !== undefined ? { updatedAuxiliaryState: currentAux } : {}),
+      ...(currentGeo !== undefined ? { updatedGeometryState: currentGeo } : {}),
       message: decision.reason ?? `Command ${String(rawCommandType)} forbidden by Plane Guard`
     };
   }

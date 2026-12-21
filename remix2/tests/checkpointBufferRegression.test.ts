@@ -110,6 +110,7 @@ function buildContext(
   // Mutate to 60° (v2)
   ctx = buildContext(geo, aux, buffer);
   const moveRes = dispatchSemanticCommand({ type: 'SET_CANONICAL_VERTEX_ANGLE', vertexId: 'A', angle: 60 }, ctx);
+  assert(moveRes.success, 'SET_CANONICAL_VERTEX_ANGLE(60) must succeed');
   geo = moveRes.updatedGeometryState!;
   aux = moveRes.updatedAuxiliaryState;
   const v2 = geo.stateVersion;
@@ -148,6 +149,7 @@ function buildContext(
   // 1. Construct Diagonal AC
   let ctx = buildContext(geo, aux, buffer);
   const diagRes = dispatchSemanticCommand({ type: 'CONSTRUCT_DIAGONAL', vertex1Id: 'A', vertex2Id: 'C' }, ctx);
+  assert(diagRes.success, 'CONSTRUCT_DIAGONAL must succeed');
   aux = diagRes.updatedAuxiliaryState;
 
   const diagInit = aux.segments.find((s) => s.id === 'diag_A_C');
@@ -162,6 +164,7 @@ function buildContext(
   // 3. Mutate A to 70°
   ctx = buildContext(geo, aux, buffer);
   const moveRes = dispatchSemanticCommand({ type: 'SET_CANONICAL_VERTEX_ANGLE', vertexId: 'A', angle: 70 }, ctx);
+  assert(moveRes.success, 'SET_CANONICAL_VERTEX_ANGLE(70) must succeed');
   geo = moveRes.updatedGeometryState!;
   aux = moveRes.updatedAuxiliaryState;
 
@@ -172,6 +175,7 @@ function buildContext(
   // 4. Restore slot 1
   ctx = buildContext(geo, aux, buffer);
   const restoreRes = dispatchSemanticCommand({ type: 'RESTORE_CHECKPOINT', slot: 1 }, ctx);
+  assert(restoreRes.success, 'RESTORE_CHECKPOINT(1) must succeed');
   geo = restoreRes.updatedGeometryState!;
   aux = restoreRes.updatedAuxiliaryState;
 
@@ -203,6 +207,7 @@ function buildContext(
   // Save Slot 2 = 60°
   ctx = buildContext(geo, aux, buffer);
   let res = dispatchSemanticCommand({ type: 'SET_CANONICAL_VERTEX_ANGLE', vertexId: 'A', angle: 60 }, ctx);
+  assert(res.success, 'SET_CANONICAL_VERTEX_ANGLE(60) must succeed');
   geo = res.updatedGeometryState!;
   aux = res.updatedAuxiliaryState;
   ctx = buildContext(geo, aux, buffer);
@@ -211,6 +216,7 @@ function buildContext(
   // Save Slot 3 = 80°
   ctx = buildContext(geo, aux, buffer);
   res = dispatchSemanticCommand({ type: 'SET_CANONICAL_VERTEX_ANGLE', vertexId: 'A', angle: 80 }, ctx);
+  assert(res.success, 'SET_CANONICAL_VERTEX_ANGLE(80) must succeed');
   geo = res.updatedGeometryState!;
   aux = res.updatedAuxiliaryState;
   ctx = buildContext(geo, aux, buffer);
@@ -219,6 +225,7 @@ function buildContext(
   // Overwrite Slot 2 with 70°
   ctx = buildContext(geo, aux, buffer);
   res = dispatchSemanticCommand({ type: 'SET_CANONICAL_VERTEX_ANGLE', vertexId: 'A', angle: 70 }, ctx);
+  assert(res.success, 'SET_CANONICAL_VERTEX_ANGLE(70) must succeed');
   geo = res.updatedGeometryState!;
   aux = res.updatedAuxiliaryState;
   ctx = buildContext(geo, aux, buffer);
@@ -327,6 +334,7 @@ function buildContext(
 
   const ctx = buildContext(geo, aux, buffer);
   const diagRes = dispatchSemanticCommand({ type: 'CONSTRUCT_DIAGONAL', vertex1Id: 'A', vertex2Id: 'C' }, ctx);
+  assert(diagRes.success, 'CONSTRUCT_DIAGONAL must succeed');
   aux = diagRes.updatedAuxiliaryState;
 
   // Save to slot 1
@@ -341,6 +349,7 @@ function buildContext(
     p2Id: 'B'
   }, { ...ctx, auxiliaryState: aux });
 
+  assert(lineRes.success, 'CONSTRUCT_LINE must succeed');
   aux = lineRes.updatedAuxiliaryState;
   assert.strictEqual(aux.lines.length, 1, 'Live auxState now has 1 line');
   assert.strictEqual(slotRecord.auxState.lines.length, 0, 'Saved checkpoint auxState lines must remain 0');
@@ -367,6 +376,7 @@ function buildContext(
   // 2. CONSTRUCT_DIAGONAL AC
   let ctx = buildContext(geo, aux, buffer);
   let res = dispatchSemanticCommand({ type: 'CONSTRUCT_DIAGONAL', vertex1Id: 'A', vertex2Id: 'C' }, ctx);
+  assert(res.success, 'CONSTRUCT_DIAGONAL must succeed');
   aux = res.updatedAuxiliaryState;
   assert(aux.segments.some((s) => s.id === 'diag_A_C'), 'Diagonal AC must exist');
 
@@ -378,12 +388,14 @@ function buildContext(
   // 4. SET_CANONICAL_VERTEX_ANGLE A=50
   ctx = buildContext(geo, aux, buffer);
   res = dispatchSemanticCommand({ type: 'SET_CANONICAL_VERTEX_ANGLE', vertexId: 'A', angle: 50 }, ctx);
+  assert(res.success, 'SET_CANONICAL_VERTEX_ANGLE(50) must succeed');
   geo = res.updatedGeometryState!;
   aux = res.updatedAuxiliaryState;
 
   // 5. SET_CANONICAL_VERTEX_ANGLE A=60
   ctx = buildContext(geo, aux, buffer);
   res = dispatchSemanticCommand({ type: 'SET_CANONICAL_VERTEX_ANGLE', vertexId: 'A', angle: 60 }, ctx);
+  assert(res.success, 'SET_CANONICAL_VERTEX_ANGLE(60) must succeed');
   geo = res.updatedGeometryState!;
   aux = res.updatedAuxiliaryState;
 
@@ -394,6 +406,7 @@ function buildContext(
   // 7. SET_CANONICAL_VERTEX_ANGLE A=80
   ctx = buildContext(geo, aux, buffer);
   res = dispatchSemanticCommand({ type: 'SET_CANONICAL_VERTEX_ANGLE', vertexId: 'A', angle: 80 }, ctx);
+  assert(res.success, 'SET_CANONICAL_VERTEX_ANGLE(80) must succeed');
   geo = res.updatedGeometryState!;
   aux = res.updatedAuxiliaryState;
 

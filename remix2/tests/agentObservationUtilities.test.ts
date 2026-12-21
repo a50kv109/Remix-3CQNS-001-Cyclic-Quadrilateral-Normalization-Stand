@@ -112,6 +112,7 @@ function buildContext(geoState: UniversalGeometryState, auxState: any): CommandE
 
   // Construct diag_A_C
   const diagRes = dispatchSemanticCommand({ type: 'CONSTRUCT_DIAGONAL', vertex1Id: 'A', vertex2Id: 'C' }, ctx);
+  assert(diagRes.success, 'CONSTRUCT_DIAGONAL must succeed');
   aux = diagRes.updatedAuxiliaryState;
   ctx = buildContext(geo, aux);
 
@@ -165,6 +166,7 @@ function buildContext(geoState: UniversalGeometryState, auxState: any): CommandE
 
   // Construct infinite line
   const lineRes = dispatchSemanticCommand({ type: 'CONSTRUCT_LINE', p1Id: 'A', p2Id: 'B' }, ctx);
+  assert(lineRes.success, 'CONSTRUCT_LINE must succeed');
   aux = lineRes.updatedAuxiliaryState;
   ctx = buildContext(geo, aux);
 
@@ -234,11 +236,13 @@ function buildContext(geoState: UniversalGeometryState, auxState: any): CommandE
   let auxA = createEmptyAuxiliaryState();
   let ctxA = buildContext(geoA, auxA);
   const resA = dispatchSemanticCommand({ type: 'CONSTRUCT_DIAGONAL', vertex1Id: 'A', vertex2Id: 'C' }, ctxA);
+  assert(resA.success, 'CONSTRUCT_DIAGONAL A must succeed');
   auxA = resA.updatedAuxiliaryState;
 
   let auxB = createEmptyAuxiliaryState();
   let ctxB = buildContext(geoB, auxB);
   const resB = dispatchSemanticCommand({ type: 'CONSTRUCT_DIAGONAL', vertex1Id: 'A', vertex2Id: 'C' }, ctxB);
+  assert(resB.success, 'CONSTRUCT_DIAGONAL B must succeed');
   auxB = resB.updatedAuxiliaryState;
 
   const snapA = createGeometryStateSnapshot(geoA, auxA);
@@ -268,6 +272,7 @@ function buildContext(geoState: UniversalGeometryState, auxState: any): CommandE
   const auxWithout = createEmptyAuxiliaryState();
   const ctx = buildContext(geo, auxWithout);
   const diagRes = dispatchSemanticCommand({ type: 'CONSTRUCT_DIAGONAL', vertex1Id: 'A', vertex2Id: 'C' }, ctx);
+  assert(diagRes.success, 'CONSTRUCT_DIAGONAL must succeed');
   const auxWith = diagRes.updatedAuxiliaryState;
 
   const snapWithout = createGeometryStateSnapshot(geo, auxWithout);

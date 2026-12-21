@@ -52,6 +52,7 @@ let diagACId = '';
     vertex1Id: 'A',
     vertex2Id: 'C'
   }, getContext());
+  assert(res.success, 'CONSTRUCT_DIAGONAL AC failed');
   diagACId = res.createdEntityIds[0];
   initialAuxiliaryState = res.updatedAuxiliaryState;
 }
@@ -63,6 +64,7 @@ let parallelAId = '';
     referenceSegmentId: 'chord_BC',
     throughPointId: 'A'
   }, getContext());
+  assert(res.success, 'CONSTRUCT_PARALLEL A failed');
   parallelAId = res.createdEntityIds[0];
   initialAuxiliaryState = res.updatedAuxiliaryState;
 }
@@ -74,6 +76,7 @@ let diagBDId = '';
     vertex1Id: 'B',
     vertex2Id: 'D'
   }, getContext());
+  assert(res.success, 'CONSTRUCT_DIAGONAL BD failed');
   diagBDId = res.createdEntityIds[0];
   initialAuxiliaryState = res.updatedAuxiliaryState;
 }
@@ -97,6 +100,7 @@ let measureACId = '';
     p1Id: 'A',
     p2Id: 'C'
   }, getContext());
+  assert(res.success, 'MEASURE_DISTANCE AC failed');
   measureACId = res.createdEntityIds[0];
   initialAuxiliaryState = res.updatedAuxiliaryState;
 }

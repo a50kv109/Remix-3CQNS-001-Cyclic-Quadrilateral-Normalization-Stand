@@ -35,8 +35,8 @@ export interface PlaneGuardTarget {
 
 export interface PlaneGuardDecision {
   readonly allowed: boolean;
-  readonly planeId: PlaneId;
-  readonly lifecycle: PlaneLifecycle;
+  readonly planeId: PlaneId | null;
+  readonly lifecycle: PlaneLifecycle | null;
   readonly category?: PlaneOperationCategory;
   readonly errorCode?: PlaneGuardErrorCode;
   readonly reason?: string;
@@ -100,8 +100,8 @@ function validateTarget(target: PlaneGuardTarget | null | undefined):
       ok: false,
       decision: Object.freeze({
         allowed: false,
-        planeId: 'PLANE_1' as PlaneId,
-        lifecycle: 'BUILDING' as PlaneLifecycle,
+        planeId: null,
+        lifecycle: null,
         errorCode: 'INVALID_PLANE',
         reason: 'Plane Guard rejected operation: missing or invalid PlaneGuardTarget.'
       })
@@ -111,33 +111,42 @@ function validateTarget(target: PlaneGuardTarget | null | undefined):
   const rawPlaneId = (target as { planeId?: unknown }).planeId;
   const rawLifecycle = (target as { lifecycle?: unknown }).lifecycle;
 
-  if (typeof rawPlaneId !== 'string' || !VALID_PLANES.has(rawPlaneId)) {
+  const validPlaneId =
+    typeof rawPlaneId === 'string' && VALID_PLANES.has(rawPlaneId)
+      ? (rawPlaneId as PlaneId)
+      : null;
+  const validLifecycle =
+    typeof rawLifecycle === 'string' && VALID_LIFECYCLES.has(rawLifecycle)
+      ? (rawLifecycle as PlaneLifecycle)
+      : null;
+
+  if (!validPlaneId) {
     return {
       ok: false,
       decision: Object.freeze({
         allowed: false,
-        planeId: String(rawPlaneId) as PlaneId,
-        lifecycle: String(rawLifecycle) as PlaneLifecycle,
+        planeId: null,
+        lifecycle: validLifecycle,
         errorCode: 'INVALID_PLANE',
         reason: `Plane Guard rejected operation: invalid planeId (${String(rawPlaneId)}).`
       })
     };
   }
 
-  if (typeof rawLifecycle !== 'string' || !VALID_LIFECYCLES.has(rawLifecycle)) {
+  if (!validLifecycle) {
     return {
       ok: false,
       decision: Object.freeze({
         allowed: false,
-        planeId: rawPlaneId as PlaneId,
-        lifecycle: String(rawLifecycle) as PlaneLifecycle,
+        planeId: validPlaneId,
+        lifecycle: null,
         errorCode: 'INVALID_LIFECYCLE',
         reason: `Plane Guard rejected operation: invalid lifecycle (${String(rawLifecycle)}).`
       })
     };
   }
 
-  if (rawPlaneId === 'PLANE_1' && rawLifecycle === 'FIXED') {
+  if (validPlaneId === 'PLANE_1' && validLifecycle === 'FIXED') {
     return {
       ok: false,
       decision: Object.freeze({
@@ -152,8 +161,8 @@ function validateTarget(target: PlaneGuardTarget | null | undefined):
 
   return {
     ok: true,
-    planeId: rawPlaneId as PlaneId,
-    lifecycle: rawLifecycle as PlaneLifecycle
+    planeId: validPlaneId,
+    lifecycle: validLifecycle
   };
 }
 
@@ -241,15 +250,49 @@ export function authorizePlaneCommand(
   return authorizePlaneOperation(validated, category);
 }
 
+export type RulerRouteResult =
+  | {
+      readonly ok: true;
+      readonly commandType: 'QUERY_DISTANCE' | 'MEASURE_DISTANCE';
+      readonly planeId: PlaneId;
+      readonly lifecycle: PlaneLifecycle;
+    }
+  | {
+      readonly ok: false;
+      readonly errorCode: PlaneGuardErrorCode;
+      readonly planeId: PlaneId | null;
+      readonly lifecycle: PlaneLifecycle | null;
+      readonly reason: string;
+    };
+
 /**
- * Pure helper selecting the RULER semantic command for a given plane target.
- * - FIXED Plane 2 -> QUERY_DISTANCE (strictly read-only, zero auxiliary mutation)
- * - BUILDING (PLANE_1 or PLANE_2) -> MEASURE_DISTANCE (persists measurement)
+ * Pure fail-closed helper selecting the RULER semantic command for a given plane target.
+ * - PLANE_1 / BUILDING -> MEASURE_DISTANCE (persists measurement)
+ * - PLANE_2 / BUILDING -> MEASURE_DISTANCE (persists measurement)
+ * - PLANE_2 / FIXED    -> QUERY_DISTANCE (strictly read-only, zero auxiliary mutation)
+ * - Invalid / missing target -> safe rejection (ok: false), NEVER defaults to MEASURE_DISTANCE.
  */
 export function resolveRulerCommandType(
-  target: PlaneGuardTarget
-): 'QUERY_DISTANCE' | 'MEASURE_DISTANCE' {
-  return target.planeId === 'PLANE_2' && target.lifecycle === 'FIXED'
-    ? 'QUERY_DISTANCE'
-    : 'MEASURE_DISTANCE';
+  target: PlaneGuardTarget | null | undefined
+): RulerRouteResult {
+  const validated = validateTarget(target);
+  if (!validated.ok) {
+    return Object.freeze({
+      ok: false,
+      errorCode: validated.decision.errorCode ?? 'INVALID_PLANE',
+      planeId: validated.decision.planeId,
+      lifecycle: validated.decision.lifecycle,
+      reason: validated.decision.reason ?? 'Plane Guard rejected RULER routing: invalid PlaneGuardTarget.'
+    });
+  }
+
+  return Object.freeze({
+    ok: true,
+    commandType:
+      validated.planeId === 'PLANE_2' && validated.lifecycle === 'FIXED'
+        ? 'QUERY_DISTANCE'
+        : 'MEASURE_DISTANCE',
+    planeId: validated.planeId,
+    lifecycle: validated.lifecycle
+  });
 }
