@@ -15,9 +15,9 @@
  *
  * stateVersion policy (CQNS-001 M1):
  * - Increments stateVersion (+1): canonical geometry mutations committed via validatedCommit
- *   (e.g., vertex angles, circle center/radius, Cartesian vertex coordinates, checkpoint restore onto state).
- * - Replaces stateVersion with candidate's version (after validation): validatedReplace
- *   (e.g., preset load, reset, PGS import, CYCLIC -> CARTESIAN profile transition).
+ *   (e.g., vertex angles, circle center/radius, Cartesian vertex coordinates, checkpoint restore onto state)
+ *   AND full replacements committed via validatedReplace (e.g., preset load, reset, PGS import,
+ *   CYCLIC -> CARTESIAN profile transition), relative to currentState.stateVersion.
  * - Does NOT increment stateVersion: read-only queries (QUERY_DISTANCE, GET_*) and auxiliary-only
  *   changes (auxiliaryState.points/segments/lines/circles/measurements, UI selection).
  */
@@ -40,12 +40,14 @@ export type CommitEvidenceStatus = 'VALIDATED' | 'REJECTED' | 'NOT_EVALUATED';
 
 export interface CommitEvidence {
   /**
-   * 'VALIDATED' strictly means TopologyGuard passed all configured structural/topological checks.
-   * It MUST NOT be interpreted as a formal mathematical proof of domain theorems.
+   * 'VALIDATED' strictly means internal TopologyGuard passed its configured structural/topological checks.
+   * 'REJECTED' means TopologyGuard ran and detected a structural/topological violation.
+   * 'NOT_EVALUATED' means TopologyGuard was not executed (or threw before producing a report).
+   * This MUST NOT be interpreted as an independent mathematical oracle or formal theorem proof.
    */
   readonly status: CommitEvidenceStatus;
   readonly validator: 'TopologyGuard';
-  readonly independenceLevel: 'INDEPENDENT_INTERNAL';
+  readonly checkScope: 'INTERNAL_STRUCTURAL_AND_TOPOLOGY';
   readonly topologyStatus?: TopologyReport['status'];
   readonly checkedStateVersion: number;
   readonly dryRun: boolean;
@@ -95,7 +97,7 @@ function makeNotEvaluatedEvidence(
   return Object.freeze({
     status: 'NOT_EVALUATED',
     validator: 'TopologyGuard',
-    independenceLevel: 'INDEPENDENT_INTERNAL',
+    checkScope: 'INTERNAL_STRUCTURAL_AND_TOPOLOGY',
     checkedStateVersion,
     dryRun
   });
@@ -108,7 +110,7 @@ function makeTopologyEvidence(
   return Object.freeze({
     status: report.status === 'VALID' ? 'VALIDATED' : 'REJECTED',
     validator: 'TopologyGuard',
-    independenceLevel: 'INDEPENDENT_INTERNAL',
+    checkScope: 'INTERNAL_STRUCTURAL_AND_TOPOLOGY',
     topologyStatus: report.status,
     checkedStateVersion: report.stateVersion,
     dryRun
@@ -269,7 +271,11 @@ export function validatedCommit(
 /**
  * Validates and commits a full state replacement (e.g., preset load, reset,
  * PGS import, or CYCLIC -> CARTESIAN profile transition).
- * On failure, returns the exact original currentState reference unchanged.
+ * Strictly preserves stateVersion monotonicity: on success, returns a new
+ * immutable state with candidate's geometry/metadata and
+ * stateVersion = currentState.stateVersion + 1.
+ * On failure, returns the exact original currentState reference unchanged
+ * and never mutates either currentState or candidateState.
  */
 export function validatedReplace(
   currentState: UniversalGeometryState | null | undefined,
@@ -307,5 +313,31 @@ export function validatedReplace(
     });
   }
 
-  return evaluateCandidate(currentState, candidateState, mode, options);
+  if (options.expectedProfile && candidateState.domainProfile !== options.expectedProfile) {
+    return Object.freeze({
+      ok: false,
+      mode,
+      state: currentState,
+      evidence: makeNotEvaluatedEvidence(currentState.stateVersion, dryRun),
+      rejectionCode: 'DOMAIN_MISMATCH',
+      message: `Domain profile mismatch: expected ${options.expectedProfile}, received ${candidateState.domainProfile}.`
+    });
+  }
+
+  let versionedCandidate: UniversalGeometryState;
+  try {
+    versionedCandidate = currentState.commitReplacement(candidateState);
+  } catch (err) {
+    const classified = classifyCommitError(err);
+    return Object.freeze({
+      ok: false,
+      mode,
+      state: currentState,
+      evidence: makeNotEvaluatedEvidence(currentState.stateVersion, dryRun),
+      rejectionCode: classified.code,
+      message: classified.message
+    });
+  }
+
+  return evaluateCandidate(currentState, versionedCandidate, mode, options);
 }

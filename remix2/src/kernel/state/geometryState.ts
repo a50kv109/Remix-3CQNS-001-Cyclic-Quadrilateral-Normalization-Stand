@@ -272,6 +272,93 @@ export class UniversalGeometryState {
   }
 
   /**
+   * Create a new immutable replacement state adopting candidate's geometry,
+   * domain profile, provenance, and lineage, while strictly advancing
+   * stateVersion relative to this current state (this.stateVersion + 1).
+   * Deep-clones and freezes canonical inputs and lineage to prevent shared
+   * mutable references with either the source or candidate state.
+   */
+  commitReplacement(candidate: UniversalGeometryState): UniversalGeometryState {
+    if (!candidate) {
+      throw new Error("Replacement candidate state is missing.");
+    }
+    if (candidate.vertexCount < 3) {
+      throw new Error("A geometric state must have at least 3 vertices.");
+    }
+
+    let finalInputs: CanonicalInputs;
+
+    if (candidate.domainProfile === 'CARTESIAN') {
+      const inputs = candidate.canonicalInputs as CartesianInput;
+      const vertices = inputs.vertices;
+
+      if (!vertices || vertices.length !== candidate.vertexCount) {
+        throw new Error("Vertices list is missing or size does not match vertexCount.");
+      }
+
+      const frozenVertices = vertices.map(v => {
+        UniversalGeometryState.validatePoint(v);
+        const copy = { ...v };
+        Object.freeze(copy);
+        return copy;
+      });
+      Object.freeze(frozenVertices);
+
+      finalInputs = {
+        domainProfile: 'CARTESIAN',
+        vertices: frozenVertices
+      };
+      Object.freeze(finalInputs);
+    } else if (candidate.domainProfile === 'CYCLIC') {
+      const inputs = candidate.canonicalInputs as CyclicInput;
+      const refCircle = inputs.referenceCircle;
+      const angles = inputs.angles;
+
+      if (!refCircle || !angles || angles.length !== candidate.vertexCount) {
+        throw new Error("Reference circle or angles list is missing, or angles size does not match vertexCount.");
+      }
+
+      UniversalGeometryState.validatePoint(refCircle.center);
+
+      if (!Number.isFinite(refCircle.radius) || refCircle.radius <= 0) {
+        throw new Error("Circle radius must be a positive finite number.");
+      }
+
+      angles.forEach(angle => {
+        if (!Number.isFinite(angle)) {
+          throw new Error("Angles must be finite numbers.");
+        }
+      });
+
+      const frozenCenter = { ...refCircle.center };
+      Object.freeze(frozenCenter);
+      const frozenCircle: ReferenceCircle = { center: frozenCenter, radius: refCircle.radius };
+      Object.freeze(frozenCircle);
+
+      const frozenAngles = [...angles];
+      Object.freeze(frozenAngles);
+
+      finalInputs = {
+        domainProfile: 'CYCLIC',
+        referenceCircle: frozenCircle,
+        angles: frozenAngles
+      };
+      Object.freeze(finalInputs);
+    } else {
+      throw new Error("Unsupported domain profile.");
+    }
+
+    return new UniversalGeometryState(
+      candidate.vertexCount,
+      candidate.domainProfile,
+      finalInputs,
+      this.stateVersion + 1,
+      candidate.provenance,
+      Object.freeze([...candidate.constructionLineage])
+    );
+  }
+
+  /**
    * Pure derived projection: Compute Cartesian coordinates for all vertices.
    * - CARTESIAN: returns canonical vertices as-is.
    * - CYCLIC: derives P_i = O + R * (cos(alpha_i), sin(alpha_i)) on demand.
