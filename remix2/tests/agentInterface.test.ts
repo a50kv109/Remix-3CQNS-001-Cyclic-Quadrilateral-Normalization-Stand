@@ -1,6 +1,8 @@
 import assert from 'node:assert';
 import { createDefaultQuadrilateralState } from '../src/ui/state/defaultState';
 import { createEmptyAuxiliaryState } from '../src/ui/state/auxiliaryEngine';
+import { UniversalGeometryState } from '../src/kernel/state/geometryState';
+import { TopologyGuard } from '../src/kernel/topology/topologyGuard';
 import { ResearchSession } from '../src/ui/types/researchSession';
 import {
   dispatchAgentCommand,
@@ -250,6 +252,256 @@ try {
   assert.strictEqual(sessionM5, sessionAfterF);
 
   console.log("✓ Test M: Invalid, unknown, and stale-version commands return deterministic AgentExecutionResult errors with honest commandType and unchanged session.");
+
+  // Test N: Payload forwarding (commandObservation, entityMeasurement, checkpointInfo, created/affected IDs)
+  const preDispatchRefusal = resultM5;
+  assert.deepStrictEqual(preDispatchRefusal.createdEntityIds, []);
+  assert.deepStrictEqual(preDispatchRefusal.affectedEntityIds, []);
+  assert.strictEqual('commandObservation' in preDispatchRefusal, false);
+  assert.strictEqual('entityMeasurement' in preDispatchRefusal, false);
+  assert.strictEqual('checkpointInfo' in preDispatchRefusal, false);
+
+  const cleanCyclicSession: ResearchSession = {
+    plane1: { geoState: createDefaultQuadrilateralState(), auxState: createEmptyAuxiliaryState() },
+    plane2: { geoState: createDefaultQuadrilateralState(), auxState: createEmptyAuxiliaryState() },
+    activePlane: 'PLANE_1',
+    plane2Lifecycle: 'FIXED'
+  };
+
+  // QUERY_DISTANCE on FIXED plane forwards distanceMm & entityMeasurement
+  const { result: qDistRes } = dispatchAgentCommand(cleanCyclicSession, {
+    planeId: 'PLANE_2',
+    command: { type: 'QUERY_DISTANCE', p1Id: 'A', p2Id: 'C' }
+  });
+  assert.strictEqual(qDistRes.success, true);
+  assert.deepStrictEqual(qDistRes.createdEntityIds, []);
+  assert.deepStrictEqual(qDistRes.affectedEntityIds, []);
+  assert(qDistRes.commandObservation?.distanceMm !== undefined && Math.abs(qDistRes.commandObservation.distanceMm - 320) < 1e-6);
+  assert.strictEqual(qDistRes.entityMeasurement?.status, 'SUCCESS');
+  assert(qDistRes.entityMeasurement?.value !== undefined && Math.abs(qDistRes.entityMeasurement.value - 320) < 1e-6);
+
+  // MEASURE_DISTANCE forwards createdEntityIds & distanceMm
+  const { result: mDistRes } = dispatchAgentCommand(cleanCyclicSession, {
+    planeId: 'PLANE_1',
+    command: { type: 'MEASURE_DISTANCE', p1Id: 'A', p2Id: 'C' }
+  });
+  assert.strictEqual(mDistRes.success, true);
+  assert.strictEqual(mDistRes.createdEntityIds?.length, 1);
+  assert(mDistRes.commandObservation?.distanceMm !== undefined && Math.abs(mDistRes.commandObservation.distanceMm - 320) < 1e-6);
+
+  // CONSTRUCT_CIRCLE forwards radius
+  const { result: circRes } = dispatchAgentCommand(cleanCyclicSession, {
+    planeId: 'PLANE_1',
+    command: { type: 'CONSTRUCT_CIRCLE', centerId: 'O', radius: 75 }
+  });
+  assert.strictEqual(circRes.success, true);
+  assert.strictEqual(circRes.commandObservation?.radius, 75);
+  assert.strictEqual(circRes.createdEntityIds?.length, 1);
+
+  // CONSTRUCT_DIAGONAL + CONSTRUCT_INTERSECTION forwards intersectionPoint
+  const d1 = dispatchAgentCommand(cleanCyclicSession, {
+    planeId: 'PLANE_1',
+    command: { type: 'CONSTRUCT_DIAGONAL', vertex1Id: 'A', vertex2Id: 'C' }
+  });
+  assert.strictEqual(d1.result.success, true);
+  const d2 = dispatchAgentCommand(d1.updatedSession, {
+    planeId: 'PLANE_1',
+    command: { type: 'CONSTRUCT_DIAGONAL', vertex1Id: 'B', vertex2Id: 'D' }
+  });
+  assert.strictEqual(d2.result.success, true);
+  const interRes = dispatchAgentCommand(d2.updatedSession, {
+    planeId: 'PLANE_1',
+    command: { type: 'CONSTRUCT_INTERSECTION', entity1Id: 'diag_A_C', entity2Id: 'diag_B_D' }
+  });
+  assert.strictEqual(interRes.result.success, true);
+  assert(interRes.result.commandObservation?.intersectionPoint !== undefined);
+  assert.strictEqual(interRes.result.createdEntityIds?.length, 1);
+
+  // GET_ENTITY_MEASUREMENT (existing + ENTITY_NOT_FOUND)
+  const measOk = dispatchAgentCommand(d2.updatedSession, {
+    planeId: 'PLANE_1',
+    command: { type: 'GET_ENTITY_MEASUREMENT', entityId: 'diag_A_C' }
+  });
+  assert.strictEqual(measOk.result.success, true);
+  assert.strictEqual(measOk.result.entityMeasurement?.status, 'SUCCESS');
+  assert(measOk.result.commandObservation?.distanceMm !== undefined);
+
+  const measMissing = dispatchAgentCommand(cleanCyclicSession, {
+    planeId: 'PLANE_1',
+    command: { type: 'GET_ENTITY_MEASUREMENT', entityId: 'does_not_exist' }
+  });
+  assert.strictEqual(measMissing.result.success, false);
+  assert.strictEqual(measMissing.result.entityMeasurement?.status, 'ENTITY_NOT_FOUND');
+
+  // Checkpoint commands forward checkpointInfo
+  const cpSave = dispatchAgentCommand(cleanCyclicSession, {
+    planeId: 'PLANE_1',
+    command: { type: 'SAVE_CHECKPOINT', slot: 3, label: 'test_cp' }
+  });
+  assert.strictEqual(cpSave.result.success, true);
+  assert(cpSave.result.checkpointInfo !== undefined);
+  const cpInfo = dispatchAgentCommand(cleanCyclicSession, {
+    planeId: 'PLANE_1',
+    command: { type: 'GET_CHECKPOINT_INFO', slot: 3 }
+  });
+  assert.strictEqual(cpInfo.result.success, true);
+  assert(cpInfo.result.checkpointInfo !== undefined);
+  const cpClear = dispatchAgentCommand(cleanCyclicSession, {
+    planeId: 'PLANE_1',
+    command: { type: 'CLEAR_CHECKPOINT', slot: 3 }
+  });
+  assert.strictEqual(cpClear.result.success, true);
+  assert(cpClear.result.checkpointInfo !== undefined);
+
+  console.log("✓ Test N: AgentExecutionResult forwards real command payloads and omits them on pre-dispatcher refusals.");
+
+  // Test O: Full TopologyReport & verificationStatus (VALID / DEGENERATE / INVALID / NOT_VERIFIED)
+  const validObs = getResearchSessionObservation(cleanCyclicSession, 'topo-test');
+  assert.strictEqual(validObs.plane1.verificationStatus, 'VALID');
+  assert.strictEqual(validObs.plane1.topologyReport?.status, 'VALID');
+  assert.deepStrictEqual(validObs.plane1.topologyReport?.issues, []);
+  assert(Array.isArray(validObs.plane1.topologyReport?.normalizedAngles));
+  assert(Array.isArray(validObs.plane1.topologyReport?.arcGaps));
+
+  const bowtieGeo = UniversalGeometryState.createCartesian([
+    { id: 'V1', x: 0, y: 0 },
+    { id: 'V2', x: 100, y: 100 },
+    { id: 'V3', x: 100, y: 0 },
+    { id: 'V4', x: 0, y: 100 }
+  ], 'BOWTIE');
+  const collinearGeo = UniversalGeometryState.createCartesian([
+    { id: 'V1', x: 0, y: 0 },
+    { id: 'V2', x: 50, y: 0 },
+    { id: 'V3', x: 100, y: 0 }
+  ], 'COLLINEAR');
+  const invalidSession: ResearchSession = {
+    plane1: { geoState: bowtieGeo, auxState: createEmptyAuxiliaryState() },
+    plane2: { geoState: collinearGeo, auxState: createEmptyAuxiliaryState() },
+    activePlane: 'PLANE_1',
+    plane2Lifecycle: 'FIXED'
+  };
+  const invalidObs = getResearchSessionObservation(invalidSession, 'topo-invalid');
+  assert.strictEqual(invalidObs.plane1.verificationStatus, 'INVALID');
+  assert.strictEqual(invalidObs.plane1.topologyReport?.status, 'SELF_INTERSECTION');
+  assert((invalidObs.plane1.topologyReport?.issues.length ?? 0) > 0);
+  assert.strictEqual(invalidObs.plane2.verificationStatus, 'DEGENERATE');
+  assert.strictEqual(invalidObs.plane2.topologyReport?.status, 'DEGENERATE');
+  assert.strictEqual(invalidObs.plane2.topologyReport?.orientation, 'COLLINEAR');
+
+  // NOT_VERIFIED when TopologyGuard.validate throws unexpectedly
+  const origValidate = TopologyGuard.validate;
+  try {
+    (TopologyGuard as any).validate = () => { throw new Error('Simulated validator failure'); };
+    const nvObs = getResearchSessionObservation(cleanCyclicSession, 'topo-nv');
+    assert.strictEqual(nvObs.plane1.verificationStatus, 'NOT_VERIFIED');
+    assert.strictEqual(nvObs.plane1.topologyReport, undefined);
+    assert.strictEqual('topologyReport' in nvObs.plane1, false);
+  } finally {
+    (TopologyGuard as any).validate = origValidate;
+  }
+
+  console.log("✓ Test O: Full TopologyReport preserved and verificationStatus covers VALID / DEGENERATE / INVALID / NOT_VERIFIED.");
+
+  // Test P: Vertex IDs (CYCLIC canonical A..D + legacy P0..P3 aliases + collision guard; CARTESIAN literal P0..P3 verbatim)
+  assert.deepStrictEqual(validObs.plane1.snapshot.points.map((p) => p.id), ['A', 'B', 'C', 'D']);
+
+  const legacyQueryCmd: AgentCommand = {
+    planeId: 'PLANE_2',
+    command: { type: 'QUERY_DISTANCE', p1Id: 'P0', p2Id: 'P2' }
+  };
+  const legacyQueryRes = dispatchAgentCommand(cleanCyclicSession, legacyQueryCmd);
+  assert.strictEqual(legacyQueryRes.result.success, true);
+  assert.strictEqual((legacyQueryCmd.command as any).p1Id, 'P0', 'Caller command object must not be mutated');
+  assert(legacyQueryRes.result.commandObservation?.distanceMm !== undefined && Math.abs(legacyQueryRes.result.commandObservation.distanceMm - 320) < 1e-6);
+
+  const legacyDiagRes = dispatchAgentCommand(cleanCyclicSession, {
+    planeId: 'PLANE_1',
+    command: { type: 'CONSTRUCT_DIAGONAL', vertex1Id: 'P0', vertex2Id: 'P2' }
+  });
+  assert.strictEqual(legacyDiagRes.result.success, true);
+
+  const legacyAngleRes = dispatchAgentCommand(cleanCyclicSession, {
+    planeId: 'PLANE_1',
+    command: { type: 'SET_CANONICAL_VERTEX_ANGLE', vertexId: 'P0', angle: 50 }
+  });
+  assert.strictEqual(legacyAngleRes.result.success, true);
+
+  // Collision guard: auxiliary point literally named P0 must NOT be rewritten to A in CYCLIC
+  const auxWithP0 = {
+    ...createEmptyAuxiliaryState(),
+    points: [{ id: 'P0', label: 'P0', x: 12, y: 34, type: 'free' as const, color: '#fff' }]
+  };
+  const collisionSession: ResearchSession = {
+    ...cleanCyclicSession,
+    plane1: { geoState: createDefaultQuadrilateralState(), auxState: auxWithP0 }
+  };
+  const collisionMeas = dispatchAgentCommand(collisionSession, {
+    planeId: 'PLANE_1',
+    command: { type: 'GET_ENTITY_MEASUREMENT', entityId: 'P0' }
+  });
+  assert.strictEqual(collisionMeas.result.success, true);
+  assert.strictEqual(collisionMeas.result.entityMeasurement?.entityId, 'P0');
+
+  // CARTESIAN with literal vertex IDs P0..P3 must NEVER be rewritten
+  const cartP0Geo = UniversalGeometryState.createCartesian([
+    { id: 'P0', x: 0, y: 0 },
+    { id: 'P1', x: 30, y: 0 },
+    { id: 'P2', x: 30, y: 40 },
+    { id: 'P3', x: 0, y: 40 }
+  ], 'CART_LITERAL_P0');
+  const cartSession: ResearchSession = {
+    plane1: { geoState: cartP0Geo, auxState: createEmptyAuxiliaryState() },
+    plane2: { geoState: cartP0Geo, auxState: createEmptyAuxiliaryState() },
+    activePlane: 'PLANE_1',
+    plane2Lifecycle: 'FIXED'
+  };
+  const cartObs = getResearchSessionObservation(cartSession, 'cart-ids');
+  assert.deepStrictEqual(cartObs.plane1.snapshot.points.map((p) => p.id), ['P0', 'P1', 'P2', 'P3']);
+  const cartQuery = dispatchAgentCommand(cartSession, {
+    planeId: 'PLANE_2',
+    command: { type: 'QUERY_DISTANCE', p1Id: 'P0', p2Id: 'P2' }
+  });
+  assert.strictEqual(cartQuery.result.success, true);
+  assert.strictEqual(cartQuery.result.commandObservation?.distanceMm, 50);
+
+  const cartQueryA = dispatchAgentCommand(cartSession, {
+    planeId: 'PLANE_2',
+    command: { type: 'QUERY_DISTANCE', p1Id: 'A', p2Id: 'C' }
+  });
+  assert.strictEqual(cartQueryA.result.success, false, 'CARTESIAN must NOT alias A/C or fabricate vertices');
+
+  console.log("✓ Test P: Vertex IDs standardized (CYCLIC A..D + P0..P3 legacy alias + collision guard; CARTESIAN literal v.id preserved).");
+
+  // Test Q: CARTESIAN without circumcircle allows non-circle commands and refuses circle-requiring commands cleanly
+  const cartSeg = dispatchAgentCommand(cartSession, {
+    planeId: 'PLANE_1',
+    command: { type: 'CONSTRUCT_SEGMENT', p1Id: 'P0', p2Id: 'P2' }
+  });
+  assert.strictEqual(cartSeg.result.success, true);
+  assert.strictEqual(cartSeg.result.commandObservation?.distanceMm, 50);
+
+  const cartOnCircle = dispatchAgentCommand(cartSession, {
+    planeId: 'PLANE_1',
+    command: { type: 'CONSTRUCT_POINT', x: 10, y: 10, pointType: 'on_circle' }
+  });
+  assert.strictEqual(cartOnCircle.result.success, false);
+  assert.strictEqual(cartOnCircle.updatedSession, cartSession);
+
+  const cartTangent = dispatchAgentCommand(cartSession, {
+    planeId: 'PLANE_1',
+    command: { type: 'CONSTRUCT_TANGENT', pointId: 'P0' }
+  });
+  assert.strictEqual(cartTangent.result.success, false);
+  assert.strictEqual(cartTangent.updatedSession, cartSession);
+
+  const cartCenterQuery = dispatchAgentCommand(cartSession, {
+    planeId: 'PLANE_2',
+    command: { type: 'QUERY_DISTANCE', p1Id: 'O', p2Id: 'P0' }
+  });
+  assert.strictEqual(cartCenterQuery.result.success, false);
+  assert.strictEqual(cartCenterQuery.updatedSession, cartSession);
+
+  console.log("✓ Test Q: CARTESIAN runs without circumcircle and refuses on_circle/tangent/center-O cleanly with unchanged session.");
 
   console.log("\n🎉 ALL REMIX 3 AGENT INTERFACE TESTS PASSED SUCCESSFULLY! 🎉\n");
 } catch (error) {

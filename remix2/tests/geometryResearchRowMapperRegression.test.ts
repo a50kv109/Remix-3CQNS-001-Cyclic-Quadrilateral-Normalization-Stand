@@ -46,6 +46,7 @@ function makeMockSnapshot(override: {
       value: override.value ?? 100,
       units: 'mm²',
       signedValue: override.value ?? 100,
+      circleMetricsStatus: 'APPLICABLE',
       referenceValue: override.referenceValue ?? 200,
       gapValue: override.gapValue ?? 100,
       fillRatio: override.fillRatio ?? 0.5,
@@ -227,5 +228,27 @@ function makeMockSnapshot(override: {
   console.log('✓ N. 1-based step index mapping supported perfectly.');
 }
 
+
+// ============================================================
+// O. NOT_APPLICABLE CIRCLE METRICS THROWS DETERMINISTIC ERROR
+// ============================================================
+{
+  const base = makeMockSnapshot();
+  const cartesianSnapshot: GeometryStateSnapshot = {
+    ...base,
+    metadata: { ...base.metadata, domainProfile: 'CARTESIAN' },
+    area: {
+      value: 100,
+      units: 'mm²',
+      signedValue: 100,
+      circleMetricsStatus: 'NOT_APPLICABLE'
+    }
+  };
+  const steps = [{ step: 0, parameterName: 'x', parameterValue: 0 }];
+  assert.throws(() => {
+    mapSnapshotsToResearchRows([cartesianSnapshot], steps);
+  }, /does not have applicable circle metrics/);
+  console.log('✓ O. Verified: circleMetricsStatus=NOT_APPLICABLE throws deterministic error.');
+}
 
 console.log('🎉 ALL GEOMETRY RESEARCH ROW MAPPER REGRESSION TESTS PASSED SUCCESSFULLY! 🎉');

@@ -19,6 +19,7 @@ try {
   const squareSnapshot = createGeometryStateSnapshot(squareGeoState, auxState);
 
   const passportSquare = projectStructuralPassport(squareSnapshot);
+  assert.strictEqual(passportSquare.referenceCircleStatus, 'APPLICABLE');
   assert.strictEqual(
     passportSquare.centerPositionRelative,
     'INSIDE',
@@ -32,6 +33,7 @@ try {
   const upperSnapshot = createGeometryStateSnapshot(upperGeoState, auxState);
 
   const passportUpper = projectStructuralPassport(upperSnapshot);
+  assert.strictEqual(passportUpper.referenceCircleStatus, 'APPLICABLE');
   assert.strictEqual(
     passportUpper.centerPositionRelative,
     'OUTSIDE',
@@ -45,6 +47,7 @@ try {
   const boundarySnapshot = createGeometryStateSnapshot(boundaryGeoState, auxState);
 
   const passportBoundary = projectStructuralPassport(boundarySnapshot);
+  assert.strictEqual(passportBoundary.referenceCircleStatus, 'APPLICABLE');
   assert.strictEqual(
     passportBoundary.centerPositionRelative,
     'BOUNDARY',
@@ -66,6 +69,7 @@ try {
   const diagSnapshot = createGeometryStateSnapshot(diagGeoState, auxState);
 
   const passportDiag = projectStructuralPassport(diagSnapshot);
+  assert.strictEqual(passportDiag.referenceCircleStatus, 'APPLICABLE');
   const diagAC = passportDiag.diameterChords.find((c) => c.label === 'AC');
   assert.notStrictEqual(diagAC, undefined);
   assert.strictEqual(diagAC!.entityType, 'DIAGONAL');
@@ -101,6 +105,27 @@ try {
   const snapshotJsonAfter = JSON.stringify(squareSnapshot);
   assert.strictEqual(snapshotJsonBefore, snapshotJsonAfter, 'Test I failed: Snapshot must remain completely unchanged');
   console.log("✓ Test I: Immutability verified — projection does not mutate input snapshot.");
+
+  // TEST J: CARTESIAN snapshot without referenceCircle reports NOT_APPLICABLE with NO fake R=160 or center=(0,0)
+  // Note: diagonal length 320 matches 2*160 intentionally to prove no fallback diameter check runs!
+  const cartGeo = UniversalGeometryState.createCartesian([
+    { id: 'V1', x: -160, y: 0 },
+    { id: 'V2', x: 0, y: 120 },
+    { id: 'V3', x: 160, y: 0 },
+    { id: 'V4', x: 0, y: -80 }
+  ], 'TEST_CARTESIAN_PASSPORT');
+  const cartSnapshot = createGeometryStateSnapshot(cartGeo, auxState);
+  const passportCart = projectStructuralPassport(cartSnapshot);
+  assert.strictEqual(passportCart.referenceCircleStatus, 'NOT_APPLICABLE');
+  assert.strictEqual(passportCart.centerPositionRelative, undefined);
+  assert.strictEqual('centerPositionRelative' in passportCart, false);
+  const cartDiag = passportCart.diameterChords.find((c) => c.p1Id === 'V1' && c.p2Id === 'V3');
+  assert(cartDiag !== undefined, 'Expected diagonal V1-V3 to exist with original vertex IDs');
+  assert.strictEqual(cartDiag.length, 320);
+  assert.strictEqual(cartDiag.isDiameter, undefined);
+  assert.strictEqual('isDiameter' in cartDiag, false);
+  assert.strictEqual(passportCart.diameterChords.every((c) => c.isDiameter === undefined), true);
+  console.log("✓ Test J: CARTESIAN passport reports NOT_APPLICABLE without fake center=(0,0) or R=160.");
 
   console.log("\n🎉 ALL R3-04.2 STRUCTURAL PASSPORT TESTS PASSED SUCCESSFULLY! 🎉\n");
 } catch (error) {

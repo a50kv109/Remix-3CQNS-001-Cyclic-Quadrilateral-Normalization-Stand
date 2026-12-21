@@ -64,22 +64,18 @@ export function createGeometryStateSnapshot(
       cyclicAngles
     };
   } else {
-    // Provide standard referenceCircle parameter for CARTESIAN profiles to support research mapping
-    parameters = {
-      referenceCircle: {
-        center: { id: 'O', x: 0, y: 0 },
-        radius: 160.0
-      }
-    };
+    // CARTESIAN profile has no assumed circumcircle — do NOT fabricate referenceCircle
+    parameters = {};
   }
 
   // 3. Points (Canonical projected points + auxiliary points)
   const derivedVertices = geometryState.getDerivedCartesianVertices();
+  const isCyclic = geometryState.domainProfile === 'CYCLIC';
   const points: SnapshotPoint[] = derivedVertices.map((v, idx) => {
-    const letter = ['A', 'B', 'C', 'D', 'E', 'F'][idx] || v.id;
+    const id = isCyclic ? (['A', 'B', 'C', 'D', 'E', 'F'][idx] || v.id) : v.id;
     return {
-      id: letter,
-      label: letter,
+      id,
+      label: id,
       x: v.x,
       y: v.y,
       type: 'canonical'
@@ -157,21 +153,44 @@ export function createGeometryStateSnapshot(
     };
   });
 
-  // 6. Calculate derived canonical polygon area, reference area, and gap/ratio metrics
-  let radius = 160;
-  if (geometryState.domainProfile === 'CYCLIC') {
-    const cyclicInputs = geometryState.canonicalInputs as any;
-    if (cyclicInputs.referenceCircle && typeof cyclicInputs.referenceCircle.radius === 'number') {
-      radius = cyclicInputs.referenceCircle.radius;
-    }
-  }
-
-  const referenceValue = GeometryCore.calculateCircleArea(radius);
+  // 6. Calculate derived canonical polygon area; compute circle metrics ONLY for CYCLIC
   const signedArea = GeometryCore.calculateSignedArea(derivedVertices);
   const absoluteArea = Math.abs(signedArea);
-  const gapValue = referenceValue - absoluteArea;
-  const fillRatio = GeometryCore.calculateFillRatio(absoluteArea, referenceValue);
-  const gapRatio = 1 - fillRatio;
+
+  let area: GeometryStateSnapshot['area'];
+  if (geometryState.domainProfile === 'CYCLIC') {
+    const refCircle = parameters.referenceCircle;
+    if (
+      !refCircle ||
+      typeof refCircle.radius !== 'number' ||
+      !Number.isFinite(refCircle.radius) ||
+      refCircle.radius <= 0
+    ) {
+      throw new Error('CYCLIC geometry state is missing a valid positive finite referenceCircle.radius.');
+    }
+    const referenceValue = GeometryCore.calculateCircleArea(refCircle.radius);
+    const gapValue = referenceValue - absoluteArea;
+    const fillRatio = GeometryCore.calculateFillRatio(absoluteArea, referenceValue);
+    const gapRatio = 1 - fillRatio;
+
+    area = {
+      value: absoluteArea,
+      units: 'mm²',
+      signedValue: signedArea,
+      circleMetricsStatus: 'APPLICABLE',
+      referenceValue,
+      gapValue,
+      fillRatio,
+      gapRatio
+    };
+  } else {
+    area = {
+      value: absoluteArea,
+      units: 'mm²',
+      signedValue: signedArea,
+      circleMetricsStatus: 'NOT_APPLICABLE'
+    };
+  }
 
   return {
     metadata,
@@ -179,15 +198,7 @@ export function createGeometryStateSnapshot(
     points,
     constructions,
     measurements,
-    area: {
-      value: absoluteArea,
-      units: 'mm²',
-      signedValue: signedArea,
-      referenceValue,
-      gapValue,
-      fillRatio,
-      gapRatio
-    }
+    area
   };
 }
 
@@ -226,11 +237,22 @@ function buildExecutionContext(
     { id: 'chord_DA', p1: derived[3], p2: derived[0], label: 'DA' }
   ];
 
+  const refCircle = (geoState.canonicalInputs as any).referenceCircle;
+  if (
+    !refCircle ||
+    !refCircle.center ||
+    typeof refCircle.radius !== 'number' ||
+    !Number.isFinite(refCircle.radius) ||
+    refCircle.radius <= 0
+  ) {
+    throw new Error('Parametric exploration requires a valid CYCLIC referenceCircle.');
+  }
+
   return {
     canonicalVertices,
     circumcircle: {
-      center: { id: 'O', x: 0, y: 0 },
-      radius: (geoState.canonicalInputs as any).referenceCircle?.radius ?? 160
+      center: { ...refCircle.center },
+      radius: refCircle.radius
     },
     baseChords,
     auxiliaryState: auxState,
@@ -389,6 +411,19 @@ export function mapSnapshotsToResearchRows(
     const referenceCircle = snapshot.parameters.referenceCircle;
     if (!referenceCircle || typeof referenceCircle.radius !== 'number' || !Number.isFinite(referenceCircle.radius)) {
       throw new Error(`Snapshot at step ${idx} does not contain valid referenceCircle.radius.`);
+    }
+
+    if (area.circleMetricsStatus !== 'APPLICABLE') {
+      throw new Error(`Snapshot at step ${idx} does not have applicable circle metrics (circleMetricsStatus=${area.circleMetricsStatus}).`);
+    }
+
+    if (
+      typeof area.referenceValue !== 'number' || !Number.isFinite(area.referenceValue) ||
+      typeof area.gapValue !== 'number' || !Number.isFinite(area.gapValue) ||
+      typeof area.fillRatio !== 'number' || !Number.isFinite(area.fillRatio) ||
+      typeof area.gapRatio !== 'number' || !Number.isFinite(area.gapRatio)
+    ) {
+      throw new Error(`Snapshot at step ${idx} is missing finite circular area metrics.`);
     }
 
     const radius = referenceCircle.radius;

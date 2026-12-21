@@ -436,7 +436,9 @@ function buildContext(
 
   // - measurements restored
   assert.strictEqual(snapRestored.area?.value, 51200, 'Restored S_quad must equal baseline 51200 mm²');
-  assert(Math.abs(snapRestored.area!.fillRatio - (2 / Math.PI)) < 1e-6, 'K_fill must equal 2/π');
+  assert.strictEqual(snapRestored.area?.circleMetricsStatus, 'APPLICABLE');
+  assert(snapRestored.area?.fillRatio !== undefined);
+  assert(Math.abs(snapRestored.area.fillRatio - (2 / Math.PI)) < 1e-6, 'K_fill must equal 2/π');
 
   // - stateVersion remains monotonic
   assert(geo.stateVersion > initialVersion, `stateVersion (${geo.stateVersion}) must be monotonic`);
@@ -445,6 +447,89 @@ function buildContext(
   assert(geo.provenance.startsWith('RESTORE_CHECKPOINT_1_FROM_V'), `Provenance must record restore: ${geo.provenance}`);
 
   console.log('✓ TEST H: Complete Machine Workflow (Save -> Mutate -> Snapshot -> Restore -> Verify) verified.');
+}
+
+// ============================================================
+// TEST I: ATOMIC CARTESIAN RESTORE_CHECKPOINT (NO FAKE R=160)
+// ============================================================
+{
+  const buffer = createCheckpointBuffer();
+  const baseCart = UniversalGeometryState.createCartesian([
+    { id: 'V1', x: 0, y: 0 },
+    { id: 'V2', x: 40, y: 0 },
+    { id: 'V3', x: 40, y: 30 },
+    { id: 'V4', x: 0, y: 30 }
+  ], 'CART_BASE');
+  const cartCtx = (geo: UniversalGeometryState, aux = createEmptyAuxiliaryState()): CommandExecutionContext => ({
+    canonicalVertices: geo.getDerivedCartesianVertices().map((v) => ({
+      id: v.id,
+      cartesian: v,
+      label: v.id
+    })),
+    circumcircle: undefined,
+    auxiliaryState: aux,
+    geometryState: geo,
+    checkpointBuffer: buffer,
+    plane: { planeId: 'PLANE_1', lifecycle: 'BUILDING' }
+  });
+
+  // 1. Save clean CARTESIAN state (no on_circle points)
+  const saveClean = dispatchSemanticCommand(
+    { type: 'SAVE_CHECKPOINT', slot: 1, label: 'cart_clean' },
+    cartCtx(baseCart)
+  );
+  assert(saveClean.success, 'Saving clean CARTESIAN checkpoint must succeed');
+
+  // 2. Save CARTESIAN state containing an on_circle point (no referenceCircle)
+  const auxWithOnCircle = {
+    ...createEmptyAuxiliaryState(),
+    points: [{ id: 'pt_bad_on_circle', label: 'E', x: 10, y: 20, type: 'on_circle' as const, color: '#fff' }]
+  };
+  const saveBad = dispatchSemanticCommand(
+    { type: 'SAVE_CHECKPOINT', slot: 2, label: 'cart_on_circle' },
+    cartCtx(baseCart, auxWithOnCircle)
+  );
+  assert(saveBad.success, 'Saving checkpoint itself stores immutable record');
+
+  // 3. Mutate current CARTESIAN geometry to a different shape
+  const mutatedCart = UniversalGeometryState.createCartesian([
+    { id: 'V1', x: 0, y: 0 },
+    { id: 'V2', x: 100, y: 0 },
+    { id: 'V3', x: 100, y: 80 },
+    { id: 'V4', x: 0, y: 80 }
+  ], 'CART_MUTATED');
+  const mutatedAux = createEmptyAuxiliaryState();
+
+  // 4. Attempt restoring slot 2 (has on_circle, lacks referenceCircle) -> MUST refuse BEFORE mutation!
+  const refusedRestore = dispatchSemanticCommand(
+    { type: 'RESTORE_CHECKPOINT', slot: 2 },
+    cartCtx(mutatedCart, mutatedAux)
+  );
+  assert.strictEqual(refusedRestore.success, false);
+  assert.strictEqual(refusedRestore.status, 'INVALID_GEOMETRY');
+  assert.strictEqual(refusedRestore.updatedGeometryState, mutatedCart, 'GeometryState ref must remain unchanged on refusal');
+  assert.strictEqual(refusedRestore.updatedGeometryState?.stateVersion, mutatedCart.stateVersion, 'stateVersion must NOT increment on refusal');
+  assert.strictEqual(refusedRestore.updatedAuxiliaryState, mutatedAux, 'AuxiliaryState ref must remain unchanged on refusal');
+
+  // 5. Restore slot 1 (clean CARTESIAN, no on_circle) -> MUST succeed without fake R=160
+  const okRestore = dispatchSemanticCommand(
+    { type: 'RESTORE_CHECKPOINT', slot: 1 },
+    cartCtx(mutatedCart, mutatedAux)
+  );
+  assert(okRestore.success, 'Clean CARTESIAN checkpoint restore must succeed without circumcircle');
+  assert(okRestore.updatedGeometryState !== undefined);
+  assert(okRestore.updatedGeometryState.stateVersion > mutatedCart.stateVersion, 'stateVersion must increment on successful restore');
+  assert.deepStrictEqual(
+    okRestore.updatedGeometryState.getDerivedCartesianVertices().map((v) => ({ id: v.id, x: v.x, y: v.y })),
+    [
+      { id: 'V1', x: 0, y: 0 },
+      { id: 'V2', x: 40, y: 0 },
+      { id: 'V3', x: 40, y: 30 },
+      { id: 'V4', x: 0, y: 30 }
+    ]
+  );
+
+  console.log('✓ TEST I: Atomic CARTESIAN RESTORE_CHECKPOINT verified (clean restore succeeds; on_circle without circle refuses before mutation).');
 }
 
 console.log('🎉 ALL CHECKPOINT BUFFER REGRESSION TESTS PASSED SUCCESSFULLY! 🎉');

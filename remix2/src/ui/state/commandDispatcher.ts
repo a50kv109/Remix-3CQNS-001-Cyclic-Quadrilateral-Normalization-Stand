@@ -61,7 +61,7 @@ export interface CommandExecutionContext {
     readonly cartesian: Point;
     readonly label?: string;
   }[];
-  readonly circumcircle: {
+  readonly circumcircle?: {
     readonly center: Point;
     readonly radius: number;
   };
@@ -129,7 +129,7 @@ export type CommandExecutionResult =
  * Resolves any point by ID from canonical vertices, center O, or auxiliary points.
  */
 export function resolvePoint(id: string, ctx: CommandExecutionContext): Point | null {
-  if (id === 'O' || id === ctx.circumcircle.center.id) {
+  if (ctx.circumcircle && (id === 'O' || id === ctx.circumcircle.center.id)) {
     return ctx.circumcircle.center;
   }
   const canonical = ctx.canonicalVertices.find((v) => v.id === id);
@@ -192,7 +192,7 @@ export function allocateIntersectionPointLabel(existingPoints: readonly Auxiliar
  * Resolves a readable label for a point.
  */
 export function resolvePointLabel(id: string, ctx: CommandExecutionContext): string {
-  if (id === 'O' || id === ctx.circumcircle.center.id) return 'O';
+  if (ctx.circumcircle && (id === 'O' || id === ctx.circumcircle.center.id)) return 'O';
   const canonical = ctx.canonicalVertices.find((v) => v.id === id);
   if (canonical) return canonical.label || canonical.id;
   const auxPt = ctx.auxiliaryState.points.find((p) => p.id === id);
@@ -277,18 +277,25 @@ function validateExecutionContextShape(
       reason: 'Command rejected: CommandExecutionContext is missing canonicalVertices array.'
     };
   }
-  if (
-    !candidate.circumcircle ||
-    typeof candidate.circumcircle !== 'object' ||
-    typeof candidate.circumcircle.radius !== 'number' ||
-    !Number.isFinite(candidate.circumcircle.radius) ||
-    !candidate.circumcircle.center ||
-    typeof candidate.circumcircle.center !== 'object' ||
-    typeof candidate.circumcircle.center.x !== 'number' ||
-    !Number.isFinite(candidate.circumcircle.center.x) ||
-    typeof candidate.circumcircle.center.y !== 'number' ||
-    !Number.isFinite(candidate.circumcircle.center.y)
-  ) {
+  if (candidate.circumcircle !== undefined) {
+    if (
+      !candidate.circumcircle ||
+      typeof candidate.circumcircle !== 'object' ||
+      typeof candidate.circumcircle.radius !== 'number' ||
+      !Number.isFinite(candidate.circumcircle.radius) ||
+      !candidate.circumcircle.center ||
+      typeof candidate.circumcircle.center !== 'object' ||
+      typeof candidate.circumcircle.center.x !== 'number' ||
+      !Number.isFinite(candidate.circumcircle.center.x) ||
+      typeof candidate.circumcircle.center.y !== 'number' ||
+      !Number.isFinite(candidate.circumcircle.center.y)
+    ) {
+      return {
+        ok: false,
+        reason: 'Command rejected: CommandExecutionContext is missing valid circumcircle data.'
+      };
+    }
+  } else if (candidate.geometryState?.domainProfile === 'CYCLIC') {
     return {
       ok: false,
       reason: 'Command rejected: CommandExecutionContext is missing valid circumcircle data.'
@@ -397,6 +404,17 @@ export function dispatchSemanticCommand(
       let finalY = command.y;
 
       if (command.pointType === 'on_circle') {
+        if (!ctx.circumcircle) {
+          return {
+            status: 'INVALID_GEOMETRY',
+            commandType: 'CONSTRUCT_POINT',
+            success: false,
+            createdEntityIds: [],
+            affectedEntityIds: [],
+            updatedAuxiliaryState: currentAux,
+            message: 'Cannot construct point on circumcircle: active geometry has no reference circle.'
+          };
+        }
         const angle = Math.atan2(
           command.y - ctx.circumcircle.center.y,
           command.x - ctx.circumcircle.center.x
@@ -1111,6 +1129,18 @@ export function dispatchSemanticCommand(
         };
       }
 
+      if (!ctx.circumcircle) {
+        return {
+          status: 'INVALID_GEOMETRY',
+          commandType: 'CONSTRUCT_TANGENT',
+          success: false,
+          createdEntityIds: [],
+          affectedEntityIds: [],
+          updatedAuxiliaryState: currentAux,
+          message: 'Cannot construct tangent to circumcircle: active geometry has no reference circle.'
+        };
+      }
+
       // Check distance from circumcircle center
       const center = ctx.circumcircle.center;
       const radius = ctx.circumcircle.radius;
@@ -1606,6 +1636,47 @@ export function dispatchSemanticCommand(
         };
       }
 
+      // Atomic pre-check BEFORE commitMutation: never leave partially restored state
+      const recordRefCircle = (record.geoState.canonicalInputs as any)?.referenceCircle;
+      const hasValidRecordRefCircle = Boolean(
+        recordRefCircle &&
+        recordRefCircle.center &&
+        typeof recordRefCircle.center.x === 'number' &&
+        Number.isFinite(recordRefCircle.center.x) &&
+        typeof recordRefCircle.center.y === 'number' &&
+        Number.isFinite(recordRefCircle.center.y) &&
+        typeof recordRefCircle.radius === 'number' &&
+        Number.isFinite(recordRefCircle.radius) &&
+        recordRefCircle.radius > 0
+      );
+      const recordHasOnCirclePoint = record.auxState.points.some((p) => p.type === 'on_circle');
+
+      if (record.domainProfile === 'CYCLIC' && !hasValidRecordRefCircle) {
+        return {
+          status: 'INVALID_GEOMETRY',
+          commandType: 'RESTORE_CHECKPOINT',
+          success: false,
+          createdEntityIds: [],
+          affectedEntityIds: [],
+          updatedAuxiliaryState: currentAux,
+          updatedGeometryState: ctx.geometryState,
+          message: 'Cannot restore CYCLIC checkpoint: reference circle is missing or invalid.'
+        };
+      }
+
+      if (recordHasOnCirclePoint && !hasValidRecordRefCircle) {
+        return {
+          status: 'INVALID_GEOMETRY',
+          commandType: 'RESTORE_CHECKPOINT',
+          success: false,
+          createdEntityIds: [],
+          affectedEntityIds: [],
+          updatedAuxiliaryState: currentAux,
+          updatedGeometryState: ctx.geometryState,
+          message: 'Cannot restore checkpoint with on_circle point: geometry has no reference circle.'
+        };
+      }
+
       try {
         // Monotonic stateVersion increment: commit restore mutation onto current state
         const restoredGeo = ctx.geometryState.commitMutation((draft) => {
@@ -1629,7 +1700,9 @@ export function dispatchSemanticCommand(
         // Recompute dynamic DAG with restored coordinates
         const derivedVertices = restoredGeo.getDerivedCartesianVertices();
         const pointsMap = new Map<string, { x: number; y: number }>();
-        pointsMap.set('O', { x: 0, y: 0 });
+        if (hasValidRecordRefCircle) {
+          pointsMap.set('O', { x: recordRefCircle.center.x, y: recordRefCircle.center.y });
+        }
         derivedVertices.forEach((v, idx) => {
           pointsMap.set(v.id, { x: v.x, y: v.y });
           const letter = ['A', 'B', 'C', 'D', 'E', 'F'][idx];
@@ -1638,13 +1711,14 @@ export function dispatchSemanticCommand(
           }
         });
 
+        const restoredCircle = hasValidRecordRefCircle
+          ? { center: { ...recordRefCircle.center }, radius: recordRefCircle.radius }
+          : undefined;
+
         const restoredAux = recomputeAuxiliaryGeometry(
           record.auxState,
           pointsMap,
-          {
-            center: { id: 'O', x: 0, y: 0 },
-            radius: (restoredGeo.canonicalInputs as any).referenceCircle?.radius ?? 160
-          }
+          restoredCircle
         );
 
         return {
@@ -1894,7 +1968,7 @@ export function dispatchSemanticCommand(
       // 5. Check in auxiliary points or canonical vertices
       const point = currentAux.points.find((p) => p.id === entityId) ||
                     ctx.canonicalVertices.find((v) => v.id === entityId) ||
-                    (entityId === 'O' || entityId === ctx.circumcircle.center.id ? ctx.circumcircle.center : null);
+                    (ctx.circumcircle && (entityId === 'O' || entityId === ctx.circumcircle.center.id) ? ctx.circumcircle.center : null);
       if (point) {
         return {
           status: 'SUCCESS',

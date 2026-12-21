@@ -538,7 +538,7 @@ export function findSnapTarget(
 export function recomputeAuxiliaryGeometry(
   auxState: AuxiliaryState,
   canonicalPointsMap: Map<string, { x: number; y: number }>,
-  circumcircle: { center: Point; radius: number }
+  circumcircle?: { center: Point; radius: number }
 ): AuxiliaryState {
   // Working map of all points (canonical + auxiliary)
   const allPoints = new Map<string, { x: number; y: number }>(canonicalPointsMap);
@@ -676,8 +676,8 @@ export function recomputeAuxiliaryGeometry(
           };
         }
       }
-    } else if (pt.type === 'on_circle') {
-      // Keep on circumcircle
+    } else if (pt.type === 'on_circle' && circumcircle) {
+      // Keep on circumcircle when a real reference circle exists
       const angle = Math.atan2(pt.y - circumcircle.center.y, pt.x - circumcircle.center.x);
       const nx = circumcircle.center.x + circumcircle.radius * Math.cos(angle);
       const ny = circumcircle.center.y + circumcircle.radius * Math.sin(angle);

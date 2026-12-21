@@ -17,11 +17,14 @@ export interface DiameterChordInfo {
   readonly p1Id: string;
   readonly p2Id: string;
   readonly length: number;
-  readonly isDiameter: boolean;
+  /** Populated ONLY when referenceCircleStatus === 'APPLICABLE'. */
+  readonly isDiameter?: boolean;
 }
 
 export interface StructuralPassport {
-  readonly centerPositionRelative: CenterPositionRelative;
+  readonly referenceCircleStatus: 'APPLICABLE' | 'NOT_APPLICABLE';
+  /** Populated ONLY when referenceCircleStatus === 'APPLICABLE'. */
+  readonly centerPositionRelative?: CenterPositionRelative;
   readonly diameterChords: readonly DiameterChordInfo[];
 }
 
@@ -99,21 +102,31 @@ export function projectStructuralPassport(
   eps: number = 1e-4
 ): StructuralPassport {
   const refCircle = snapshot.parameters.referenceCircle;
-  const center = refCircle?.center ?? { id: 'O', x: 0, y: 0 };
-  const radius = refCircle?.radius ?? 160;
-  const diameter = 2 * radius;
+  const hasValidCircle = Boolean(
+    refCircle &&
+    refCircle.center &&
+    typeof refCircle.center.x === 'number' &&
+    Number.isFinite(refCircle.center.x) &&
+    typeof refCircle.center.y === 'number' &&
+    Number.isFinite(refCircle.center.y) &&
+    typeof refCircle.radius === 'number' &&
+    Number.isFinite(refCircle.radius) &&
+    refCircle.radius > 0
+  );
+  const referenceCircleStatus: 'APPLICABLE' | 'NOT_APPLICABLE' = hasValidCircle
+    ? 'APPLICABLE'
+    : 'NOT_APPLICABLE';
+  const diameter = hasValidCircle ? 2 * refCircle!.radius : undefined;
 
   // Extract canonical vertices
   const canonicalPoints = snapshot.points.filter((p) => p.type === 'canonical');
 
-  // 1. Determine Center Position
-  const centerPositionRelative = determineCenterPositionRelative(
-    center,
-    canonicalPoints,
-    eps
-  );
+  // 1. Determine Center Position (ONLY when a valid reference circle exists)
+  const centerPositionRelative = hasValidCircle
+    ? determineCenterPositionRelative(refCircle!.center, canonicalPoints, eps)
+    : undefined;
 
-  // 2. Analyze Diameter Chords (Sides & Diagonals)
+  // 2. Analyze Sides & Diagonals (length always valid; isDiameter ONLY with valid reference circle)
   const diameterChords: DiameterChordInfo[] = [];
 
   if (canonicalPoints.length >= 3) {
@@ -124,7 +137,6 @@ export function projectStructuralPassport(
       const p1 = canonicalPoints[i];
       const p2 = canonicalPoints[(i + 1) % n];
       const length = euclideanDistance(p1, p2);
-      const isDiameter = Math.abs(length - diameter) < eps;
       const label = `${p1.label}${p2.label}`;
 
       diameterChords.push({
@@ -134,7 +146,7 @@ export function projectStructuralPassport(
         p1Id: p1.id,
         p2Id: p2.id,
         length,
-        isDiameter
+        ...(diameter !== undefined ? { isDiameter: Math.abs(length - diameter) < eps } : {})
       });
     }
 
@@ -147,7 +159,6 @@ export function projectStructuralPassport(
           const p1 = canonicalPoints[i];
           const p2 = canonicalPoints[j];
           const length = euclideanDistance(p1, p2);
-          const isDiameter = Math.abs(length - diameter) < eps;
           const label = `${p1.label}${p2.label}`;
 
           diameterChords.push({
@@ -157,7 +168,7 @@ export function projectStructuralPassport(
             p1Id: p1.id,
             p2Id: p2.id,
             length,
-            isDiameter
+            ...(diameter !== undefined ? { isDiameter: Math.abs(length - diameter) < eps } : {})
           });
         }
       }
@@ -165,7 +176,8 @@ export function projectStructuralPassport(
   }
 
   return {
-    centerPositionRelative,
+    referenceCircleStatus,
+    ...(centerPositionRelative !== undefined ? { centerPositionRelative } : {}),
     diameterChords
   };
 }

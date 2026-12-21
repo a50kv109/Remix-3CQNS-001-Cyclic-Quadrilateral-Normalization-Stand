@@ -322,7 +322,8 @@ function buildContext(geoState: UniversalGeometryState, auxState: any): CommandE
   assert(diff.areaChanges !== undefined, 'areaChanges must be defined');
   const expectedDelta = snapB.area!.value - snapA.area!.value;
   assert(Math.abs(diff.areaChanges!.sQuadDelta! - expectedDelta) < 1e-9, 'sQuadDelta must equal after - before');
-  assert(Math.abs(diff.areaChanges!.fillRatioDelta! - (snapB.area!.fillRatio - snapA.area!.fillRatio)) < 1e-9);
+  assert(snapA.area?.fillRatio !== undefined && snapB.area?.fillRatio !== undefined, 'CYCLIC fillRatio must be defined');
+  assert(Math.abs(diff.areaChanges!.fillRatioDelta! - (snapB.area.fillRatio - snapA.area.fillRatio)) < 1e-9);
 
   console.log('✓ TEST I: diffGeometrySnapshots area changes (after - before) verified.');
 }
@@ -406,6 +407,64 @@ function buildContext(geoState: UniversalGeometryState, auxState: any): CommandE
   assert.strictEqual(diff.areaChanges?.sQuadDelta, 0, 'Identical snapshots area delta must be 0');
 
   console.log('✓ TEST L: Pure DTO comparison with zero formula duplication verified.');
+}
+
+// ============================================================
+// TEST M — CARTESIAN SNAPSHOT & DIFF (NO FAKE R=160, NO NaN)
+// ============================================================
+{
+  const cartA = UniversalGeometryState.createCartesian([
+    { id: 'V1', x: 0, y: 0 },
+    { id: 'V2', x: 100, y: 0 },
+    { id: 'V3', x: 120, y: 80 },
+    { id: 'V4', x: 10, y: 60 }
+  ], 'CART_A');
+  const cartB = UniversalGeometryState.createCartesian([
+    { id: 'V1', x: 0, y: 0 },
+    { id: 'V2', x: 150, y: 0 },
+    { id: 'V3', x: 150, y: 100 },
+    { id: 'V4', x: 0, y: 100 }
+  ], 'CART_B');
+  const aux = createEmptyAuxiliaryState();
+
+  const snapCartA = createGeometryStateSnapshot(cartA, aux);
+  const snapCartB = createGeometryStateSnapshot(cartB, aux);
+
+  // Vertex IDs preserved verbatim for CARTESIAN
+  assert.deepStrictEqual(snapCartA.points.map((p) => p.id), ['V1', 'V2', 'V3', 'V4']);
+  assert.strictEqual(snapCartA.parameters.referenceCircle, undefined, 'CARTESIAN must not fabricate referenceCircle');
+  assert.strictEqual(snapCartA.area?.circleMetricsStatus, 'NOT_APPLICABLE');
+  assert.strictEqual('referenceValue' in snapCartA.area!, false);
+  assert.strictEqual('gapValue' in snapCartA.area!, false);
+  assert.strictEqual('fillRatio' in snapCartA.area!, false);
+  assert.strictEqual('gapRatio' in snapCartA.area!, false);
+  assert(snapCartA.area!.value > 0);
+  assert.strictEqual(snapCartB.area!.value, 15000);
+
+  // CARTESIAN vs CARTESIAN diff
+  const diffCart = diffGeometrySnapshots(snapCartA, snapCartB);
+  assert(diffCart.areaChanges?.sQuadDelta !== undefined && Number.isFinite(diffCart.areaChanges.sQuadDelta));
+  assert.strictEqual(diffCart.areaChanges?.sGapDelta, undefined);
+  assert.strictEqual(diffCart.areaChanges?.referenceValueDelta, undefined);
+  assert.strictEqual(diffCart.areaChanges?.fillRatioDelta, undefined);
+  assert.strictEqual(diffCart.areaChanges?.gapRatioDelta, undefined);
+
+  // Mixed CYCLIC vs CARTESIAN diff
+  const cyclic = UniversalGeometryState.createCyclic(
+    { id: 'O', x: 0, y: 0 },
+    160,
+    [degToRad(40), degToRad(130), degToRad(220), degToRad(310)],
+    'CYCLIC_MIX'
+  );
+  const snapCyclic = createGeometryStateSnapshot(cyclic, aux);
+  const diffMixed = diffGeometrySnapshots(snapCyclic, snapCartB);
+  assert(diffMixed.areaChanges?.sQuadDelta !== undefined && Number.isFinite(diffMixed.areaChanges.sQuadDelta));
+  assert.strictEqual(diffMixed.areaChanges?.referenceValueDelta, undefined);
+  assert.strictEqual(diffMixed.areaChanges?.sGapDelta, undefined);
+  assert.strictEqual(diffMixed.areaChanges?.fillRatioDelta, undefined);
+  assert.strictEqual(diffMixed.areaChanges?.gapRatioDelta, undefined);
+
+  console.log('✓ TEST M: CARTESIAN snapshot preserves v.id, omits fake R=160, and diffs cleanly without NaN.');
 }
 
 console.log('🎉 ALL AGENT OBSERVATION UTILITIES TESTS PASSED! 🎉');

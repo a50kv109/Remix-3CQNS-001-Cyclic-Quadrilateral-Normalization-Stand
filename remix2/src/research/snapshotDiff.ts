@@ -124,19 +124,27 @@ export function diffGeometrySnapshots(
 
       sGapBefore: a?.gapValue,
       sGapAfter: b?.gapValue,
-      sGapDelta: (a && b) ? (b.gapValue - a.gapValue) : undefined,
+      sGapDelta: (a?.gapValue !== undefined && b?.gapValue !== undefined)
+        ? (b.gapValue - a.gapValue)
+        : undefined,
 
       referenceValueBefore: a?.referenceValue,
       referenceValueAfter: b?.referenceValue,
-      referenceValueDelta: (a && b) ? (b.referenceValue - a.referenceValue) : undefined,
+      referenceValueDelta: (a?.referenceValue !== undefined && b?.referenceValue !== undefined)
+        ? (b.referenceValue - a.referenceValue)
+        : undefined,
 
       fillRatioBefore: a?.fillRatio,
       fillRatioAfter: b?.fillRatio,
-      fillRatioDelta: (a && b) ? (b.fillRatio - a.fillRatio) : undefined,
+      fillRatioDelta: (a?.fillRatio !== undefined && b?.fillRatio !== undefined)
+        ? (b.fillRatio - a.fillRatio)
+        : undefined,
 
       gapRatioBefore: a?.gapRatio,
       gapRatioAfter: b?.gapRatio,
-      gapRatioDelta: (a && b) ? (b.gapRatio - a.gapRatio) : undefined
+      gapRatioDelta: (a?.gapRatio !== undefined && b?.gapRatio !== undefined)
+        ? (b.gapRatio - a.gapRatio)
+        : undefined
     };
   }
 

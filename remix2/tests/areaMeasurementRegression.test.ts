@@ -50,6 +50,8 @@ const squareState = UniversalGeometryState.createCyclic(center, radius, squareAn
 const squareSnapshot = createGeometryStateSnapshot(squareState, createEmptyAuxiliaryState());
 
 assert(squareSnapshot.area !== undefined, 'Snapshot area must be defined');
+assert.equal(squareSnapshot.area.circleMetricsStatus, 'APPLICABLE', 'CYCLIC snapshot must report APPLICABLE circle metrics');
+assert(squareSnapshot.area.referenceValue !== undefined && squareSnapshot.area.fillRatio !== undefined && squareSnapshot.area.gapRatio !== undefined, 'CYCLIC circular metrics must be defined');
 
 // A. Fixed R -> circle area matches expected
 const expectedCircleArea = Math.PI * radius * radius;
@@ -83,6 +85,8 @@ const asymmetricState = UniversalGeometryState.createCyclic(center, radius, asym
 const asymmetricSnapshot = createGeometryStateSnapshot(asymmetricState, createEmptyAuxiliaryState());
 
 assert(asymmetricSnapshot.area !== undefined, 'Asymmetric snapshot area must be defined');
+assert.equal(asymmetricSnapshot.area.circleMetricsStatus, 'APPLICABLE');
+assert(asymmetricSnapshot.area.fillRatio !== undefined);
 assert(asymmetricSnapshot.area.value > 0, 'Asymmetric area must be positive');
 assert(asymmetricSnapshot.area.value < expectedSquareArea, 'Asymmetric area must be strictly less than maximal square area');
 console.log(`✓ Asymmetric cyclic area calculated: ${asymmetricSnapshot.area.value.toFixed(1)} mm² (K_fill = ${(asymmetricSnapshot.area.fillRatio * 100).toFixed(2)}%)`);
@@ -107,6 +111,14 @@ const sweepSnapshots = runParametricExploration({
 assert.equal(sweepSnapshots.length, 5, 'Sweep should produce 5 snapshots');
 sweepSnapshots.forEach((snap, idx) => {
   assert(snap.area !== undefined, `Snapshot ${idx} area must be defined`);
+  assert.equal(snap.area.circleMetricsStatus, 'APPLICABLE');
+  assert(
+    snap.area.referenceValue !== undefined &&
+    snap.area.gapValue !== undefined &&
+    snap.area.fillRatio !== undefined &&
+    snap.area.gapRatio !== undefined,
+    `Snapshot ${idx} circular metrics must be defined`
+  );
   // Reference circle area MUST be exactly identical across the sweep because R is fixed at 160
   assert.equal(snap.area.referenceValue, squareSnapshot.area!.referenceValue, `Reference area must be exactly identical at step ${idx}`);
   
@@ -128,7 +140,8 @@ const stateR200 = UniversalGeometryState.createCyclic(center, 200, squareAnglesR
 const snapR200 = createGeometryStateSnapshot(stateR200, createEmptyAuxiliaryState());
 
 // S_circle should scale as (R2 / R1)² = (200 / 100)² = 4
-const scaleFactor = snapR200.area!.referenceValue / snapR100.area!.referenceValue;
+assert(snapR100.area?.referenceValue !== undefined && snapR200.area?.referenceValue !== undefined);
+const scaleFactor = snapR200.area.referenceValue / snapR100.area.referenceValue;
 assert(Math.abs(scaleFactor - 4.0) < 1e-9, `Reference area scaling must be exactly 4, got ${scaleFactor}`);
 
 // S_quad should also scale as exactly 4

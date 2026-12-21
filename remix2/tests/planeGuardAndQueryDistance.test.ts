@@ -332,7 +332,7 @@ console.log('Running M1 Batch B1 Plane Guard & QUERY_DISTANCE Tests...');
   assert.strictEqual(fAgent.errorCode, 'PLANE_FIXED_READ_ONLY');
   assert.strictEqual(updatedSession.plane2.auxState.measurements.length, 0);
 
-  // Agent interface allows QUERY_DISTANCE on FIXED Plane 2 (uses derived vertex IDs P0..P3 from agentInterface.buildExecutionContext)
+  // Agent interface allows QUERY_DISTANCE on FIXED Plane 2 with legacy P0..P3 aliases (normalized to A..D) AND canonical A..D
   const { updatedSession: qSession, result: qAgent } = dispatchAgentCommand(fixedSession, {
     planeId: 'PLANE_2',
     command: { type: 'QUERY_DISTANCE', p1Id: 'P0', p2Id: 'P2' }
@@ -341,6 +341,14 @@ console.log('Running M1 Batch B1 Plane Guard & QUERY_DISTANCE Tests...');
   assert.strictEqual(qSession.plane2.auxState, fixedSession.plane2.auxState);
   assert.strictEqual(qSession.plane2.geoState, fixedSession.plane2.geoState);
   assert.strictEqual(qSession.plane2.auxState.measurements.length, 0);
+
+  const { updatedSession: qCanonicalSession, result: qCanonical } = dispatchAgentCommand(fixedSession, {
+    planeId: 'PLANE_2',
+    command: { type: 'QUERY_DISTANCE', p1Id: 'A', p2Id: 'C' }
+  });
+  assert.strictEqual(qCanonical.success, true);
+  assert.strictEqual(qCanonical.commandObservation?.distanceMm, qAgent.commandObservation?.distanceMm);
+  assert.strictEqual(qCanonicalSession.plane2.auxState, fixedSession.plane2.auxState);
 
   console.log('✓ 6. MEASURE_DISTANCE vs QUERY_DISTANCE enforced across Dispatcher and AgentInterface.');
 }
@@ -615,6 +623,39 @@ console.log('Running M1 Batch B1 Plane Guard & QUERY_DISTANCE Tests...');
   assert.strictEqual(badCircle.status, 'ERROR');
   assert.strictEqual(badCircle.success, false);
   assert.strictEqual(badCircle.updatedAuxiliaryState, aux);
+
+  // CYCLIC requires circumcircle (undefined must be rejected)
+  const cyclicNoCircle = dispatchSemanticCommand(
+    validCmd,
+    { ...validCtx, circumcircle: undefined }
+  );
+  assert.strictEqual(cyclicNoCircle.status, 'ERROR');
+  assert.strictEqual(cyclicNoCircle.success, false);
+
+  // CARTESIAN allows circumcircle: undefined for non-circle commands
+  const cartGeo = UniversalGeometryState.createCartesian([
+    { id: 'V1', x: 0, y: 0 },
+    { id: 'V2', x: 30, y: 0 },
+    { id: 'V3', x: 30, y: 40 },
+    { id: 'V4', x: 0, y: 40 }
+  ], 'PG_CART');
+  const cartNoCircle = dispatchSemanticCommand(
+    { type: 'QUERY_DISTANCE', p1Id: 'V1', p2Id: 'V3' },
+    {
+      canonicalVertices: [
+        { id: 'V1', cartesian: { id: 'V1', x: 0, y: 0 }, label: 'V1' },
+        { id: 'V2', cartesian: { id: 'V2', x: 30, y: 0 }, label: 'V2' },
+        { id: 'V3', cartesian: { id: 'V3', x: 30, y: 40 }, label: 'V3' },
+        { id: 'V4', cartesian: { id: 'V4', x: 0, y: 40 }, label: 'V4' }
+      ],
+      circumcircle: undefined,
+      auxiliaryState: aux,
+      geometryState: cartGeo,
+      plane: { planeId: 'PLANE_2', lifecycle: 'FIXED' }
+    }
+  );
+  assert.strictEqual(cartNoCircle.status, 'SUCCESS');
+  assert.strictEqual(cartNoCircle.observation?.distanceMm, 50);
 
   // Valid plane & vertices & circle, missing/malformed auxiliaryState
   for (const badAux of [undefined, null, { points: [] }]) {

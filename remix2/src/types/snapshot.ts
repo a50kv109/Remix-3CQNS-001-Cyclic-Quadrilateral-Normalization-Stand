@@ -40,19 +40,25 @@ export interface SnapshotMeasurement {
   readonly units: string; // e.g. 'mm'
 }
 
+export type CircleMetricsStatus = 'APPLICABLE' | 'NOT_APPLICABLE';
+
+export interface SnapshotArea {
+  readonly value: number; // S_quad (absolute area in mm²) — CYCLIC and CARTESIAN
+  readonly units: 'mm²';
+  readonly signedValue: number; // S_quad (signed shoelace area in mm²) — CYCLIC and CARTESIAN
+  readonly circleMetricsStatus: CircleMetricsStatus;
+  // Populated ONLY when circleMetricsStatus === 'APPLICABLE' (CYCLIC):
+  readonly referenceValue?: number; // S_circle (reference area in mm²)
+  readonly gapValue?: number; // S_gap (S_circle - S_quad in mm²)
+  readonly fillRatio?: number; // K_fill = S_quad / S_circle
+  readonly gapRatio?: number; // K_gap = 1 - K_fill
+}
+
 export interface GeometryStateSnapshot {
   readonly metadata: SnapshotMetadata;
   readonly parameters: SnapshotParameters;
   readonly points: readonly SnapshotPoint[];
   readonly constructions: readonly SnapshotConstruction[];
   readonly measurements: readonly SnapshotMeasurement[];
-  readonly area?: {
-    readonly value: number; // S_quad (absolute area in mm²)
-    readonly units: "mm²";
-    readonly signedValue: number; // S_quad (signed area in mm²)
-    readonly referenceValue: number; // S_circle (reference area in mm²)
-    readonly gapValue: number; // S_gap (S_circle - S_quad in mm²)
-    readonly fillRatio: number; // K_fill = S_quad / S_circle
-    readonly gapRatio: number; // K_gap = 1 - K_fill
-  };
+  readonly area?: SnapshotArea;
 }
