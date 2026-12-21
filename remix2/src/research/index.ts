@@ -27,6 +27,7 @@ export * from './agentInterface';
 export * from './planeGuard';
 export * from './structuralPassport';
 export * from './researchGuide';
+export * from './mathematicalVerification';
 
 /**
  * Pure projection function:
