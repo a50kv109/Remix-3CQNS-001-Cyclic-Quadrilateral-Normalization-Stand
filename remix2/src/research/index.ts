@@ -8,6 +8,7 @@ import { UniversalGeometryState } from '../kernel/state/geometryState';
 import { AuxiliaryState } from '../ui/types/auxiliaryTypes';
 import { Point } from '../types/geometry';
 import { dispatchSemanticCommand, CommandExecutionContext } from '../ui/state/commandDispatcher';
+import { authorizePlaneCommand, PlaneGuardTarget } from './planeGuard';
 import { GeometryCore } from '../kernel/dag/geometryCore';
 import {
   GeometryStateSnapshot,
@@ -23,6 +24,7 @@ export const RESEARCH_NAMESPACE = "remix2.research";
 export * from './checkpointBuffer';
 export * from './snapshotDiff';
 export * from './agentInterface';
+export * from './planeGuard';
 export * from './structuralPassport';
 export * from './researchGuide';
 
@@ -198,6 +200,8 @@ export interface ExplorationConfig {
   readonly startAngleDegrees: number;
   readonly endAngleDegrees: number;
   readonly stepDegrees: number;
+  /** Mandatory Plane Context — NO default or fallback is permitted. */
+  readonly plane: PlaneGuardTarget;
   readonly maxIterations?: number; // Protection against infinite loop
 }
 
@@ -206,7 +210,8 @@ export interface ExplorationConfig {
  */
 function buildExecutionContext(
   geoState: UniversalGeometryState,
-  auxState: AuxiliaryState
+  auxState: AuxiliaryState,
+  plane: PlaneGuardTarget
 ): CommandExecutionContext {
   const derived = geoState.getDerivedCartesianVertices();
   const canonicalVertices = derived.map((v, i) => {
@@ -229,7 +234,8 @@ function buildExecutionContext(
     },
     baseChords,
     auxiliaryState: auxState,
-    geometryState: geoState
+    geometryState: geoState,
+    plane
   };
 }
 
@@ -245,8 +251,17 @@ export function runParametricExploration(config: ExplorationConfig): readonly Ge
     targetVertexId,
     startAngleDegrees,
     endAngleDegrees,
-    stepDegrees
+    stepDegrees,
+    plane
   } = config;
+
+  // 0. Mandatory Plane Guard authorization check (zero fallback)
+  const decision = authorizePlaneCommand(plane, 'SET_CANONICAL_VERTEX_ANGLE');
+  if (!decision.allowed) {
+    throw new Error(
+      `Parametric exploration rejected by Plane Guard (${decision.errorCode}): ${decision.reason ?? 'Forbidden plane operation.'}`
+    );
+  }
 
   // 1. Validation Checks
   if (initialGeometryState.domainProfile !== 'CYCLIC') {
@@ -304,7 +319,7 @@ export function runParametricExploration(config: ExplorationConfig): readonly Ge
   let currentAuxState = initialAuxiliaryState;
 
   for (const angle of parameterValues) {
-    const ctx = buildExecutionContext(currentGeoState, currentAuxState);
+    const ctx = buildExecutionContext(currentGeoState, currentAuxState, plane);
     const result = dispatchSemanticCommand({
       type: 'SET_CANONICAL_VERTEX_ANGLE',
       vertexId: targetVertexId,

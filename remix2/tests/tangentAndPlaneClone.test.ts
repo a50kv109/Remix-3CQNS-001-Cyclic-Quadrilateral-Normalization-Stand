@@ -50,7 +50,8 @@ describe('R3 Tangent Tool & Plane Clone Suite', () => {
       baseChords: pres.chords,
       auxiliaryState: currentAux,
       bounds: 240,
-      geometryState: geoState
+      geometryState: geoState,
+      plane: { planeId: 'PLANE_1', lifecycle: 'BUILDING' }
     };
 
     const executeCommand = (cmd: any, overrideAux?: AuxiliaryState): CommandExecutionResult => {

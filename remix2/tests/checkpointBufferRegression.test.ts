@@ -49,7 +49,8 @@ function buildContext(
     baseChords,
     auxiliaryState: auxState,
     geometryState: geoState,
-    checkpointBuffer: buffer
+    checkpointBuffer: buffer,
+    plane: { planeId: 'PLANE_1', lifecycle: 'BUILDING' }
   };
 }
 

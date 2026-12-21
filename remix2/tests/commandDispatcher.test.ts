@@ -48,7 +48,8 @@ function getContext(): CommandExecutionContext {
     circumcircle,
     baseChords,
     auxiliaryState: state,
-    bounds: 240
+    bounds: 240,
+    plane: { planeId: 'PLANE_1', lifecycle: 'BUILDING' }
   };
 }
 

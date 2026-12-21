@@ -24,12 +24,13 @@ import {
   AuxiliaryMeasurement
 } from '../ui/types/auxiliaryTypes';
 import { TopologyGuard } from '../kernel/topology/topologyGuard';
+import { authorizePlaneOperation, PlaneGuardErrorCode } from './planeGuard';
 
 export interface ClonePlaneResult {
   readonly success: boolean;
   readonly message: string;
   readonly session: ResearchSession;
-  readonly errorCode?: 'PLANE_FIXED_READ_ONLY' | 'TOPOLOGY_ERROR';
+  readonly errorCode?: PlaneGuardErrorCode | 'TOPOLOGY_ERROR';
 }
 
 import { CyclicInput, CartesianInput } from '../types/geometry';
@@ -200,12 +201,19 @@ function cloneAuxiliaryState(
  * - Preserves Construction DAG dependencies via ID remapping table.
  */
 export function clonePlane1ToPlane2(session: ResearchSession): ClonePlaneResult {
-  // 1. Lifecycle Guard: Plane 2 must not be FIXED
-  if (session.plane2Lifecycle === 'FIXED') {
+  // 1. Centralized Plane Guard authorization for PLANE_2 canonical geometry write
+  const decision = authorizePlaneOperation(
+    { planeId: 'PLANE_2', lifecycle: session.plane2Lifecycle },
+    'CANONICAL_GEOMETRY_MUTATION'
+  );
+  if (!decision.allowed) {
     return {
       success: false,
-      errorCode: 'PLANE_FIXED_READ_ONLY',
-      message: 'PLANE 2 IS FIXED — CLONE REJECTED',
+      errorCode: decision.errorCode ?? 'PLANE_FIXED_READ_ONLY',
+      message:
+        decision.errorCode === 'PLANE_FIXED_READ_ONLY'
+          ? 'PLANE 2 IS FIXED — CLONE REJECTED'
+          : (decision.reason ?? 'PLANE 2 CLONE REJECTED'),
       session
     };
   }

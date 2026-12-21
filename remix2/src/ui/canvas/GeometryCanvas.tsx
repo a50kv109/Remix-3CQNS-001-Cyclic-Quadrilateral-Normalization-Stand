@@ -51,6 +51,11 @@ import {
 } from '../state/commandDispatcher';
 import { SemanticCommand } from '../types/semanticCommands';
 import { UniversalGeometryState } from '../../kernel/state/geometryState';
+import {
+  getCommandOperationCategory,
+  PlaneGuardTarget,
+  resolveRulerCommandType
+} from '../../research/planeGuard';
 import { X, AlertCircle } from 'lucide-react';
 
 interface GeometryCanvasProps {
@@ -248,20 +253,49 @@ export const GeometryCanvas: React.FC<GeometryCanvasProps> = ({
     onZoomByWheel(e.deltaY, e.clientX, e.clientY);
   }, [onZoomByWheel]);
 
+  // Derive current PlaneGuardTarget from live props (fail-closed in RESEARCH mode)
+  const getPlaneTarget = useCallback((): PlaneGuardTarget => {
+    if (uiState.standMode === 'RESEARCH') {
+      if (activePlane === 'PLANE_2') {
+        return {
+          planeId: 'PLANE_2',
+          lifecycle: researchSession?.plane2Lifecycle ?? 'FIXED'
+        };
+      }
+      if (activePlane === 'PLANE_1') {
+        return { planeId: 'PLANE_1', lifecycle: 'BUILDING' };
+      }
+      // Fail-closed: missing or invalid activePlane in RESEARCH mode must NOT default to PLANE_1/BUILDING.
+      return {
+        planeId: activePlane as unknown as PlaneGuardTarget['planeId'],
+        lifecycle: 'BUILDING'
+      };
+    }
+    return { planeId: 'PLANE_1', lifecycle: 'BUILDING' };
+  }, [uiState.standMode, activePlane, researchSession?.plane2Lifecycle]);
+
   // Headless Command Dispatcher Bridge for UI actions (supports explicit auxiliary context override)
   const executeCommand = useCallback(
     (cmd: SemanticCommand, auxiliaryOverride?: AuxiliaryState): CommandExecutionResult => {
       const activeAux = auxiliaryOverride || auxiliaryState;
+      const plane = getPlaneTarget();
       const ctx: CommandExecutionContext = {
         canonicalVertices: vertices,
         circumcircle: { center, radius },
         baseChords: chords,
         auxiliaryState: activeAux,
         bounds: 240,
-        geometryState
+        geometryState,
+        plane
       };
       const result = dispatchSemanticCommand(cmd, ctx);
       if (result.success) {
+        if (getCommandOperationCategory(cmd.type) === 'READ_ONLY') {
+          if (result.message) {
+            showToast(result.message);
+          }
+          return result;
+        }
         if (geometryState) {
           onPushToHistory(geometryState, activeAux);
         }
@@ -277,7 +311,7 @@ export const GeometryCanvas: React.FC<GeometryCanvasProps> = ({
       }
       return result;
     },
-    [vertices, center, radius, chords, auxiliaryState, geometryState, onUpdateGeometryState, onUpdateAuxiliaryState, onSelectEntity, showToast]
+    [vertices, center, radius, chords, auxiliaryState, geometryState, getPlaneTarget, onPushToHistory, onUpdateGeometryState, onUpdateAuxiliaryState, onSelectEntity, showToast]
   );
 
   // POINTER DOWN
@@ -370,6 +404,18 @@ export const GeometryCanvas: React.FC<GeometryCanvasProps> = ({
     // 4. RULER TOOL (Линейка)
     // ==========================================
     if (isTool('RULER')) {
+      const rulerCmdType = resolveRulerCommandType(getPlaneTarget());
+      const isReadOnlyRuler = rulerCmdType === 'QUERY_DISTANCE';
+      const isExistingPointSnap =
+        snap?.entityType === 'vertex' ||
+        snap?.entityType === 'point' ||
+        snap?.entityType === 'center';
+
+      if (isReadOnlyRuler && !isExistingPointSnap) {
+        showToast('Plane 2 is FIXED: select an existing point for RULER query.');
+        return;
+      }
+
       if (toolStep === 0) {
         const p1Res = resolveOrCreatePoint(clickPt, snap, { currentAuxiliaryState: auxiliaryState, executeCommand });
         if (p1Res.success && p1Res.pointId) {
@@ -384,17 +430,23 @@ export const GeometryCanvas: React.FC<GeometryCanvasProps> = ({
       } else if (toolStep === 1 && stepP1) {
         const p2Res = resolveOrCreatePoint(clickPt, snap, { currentAuxiliaryState: auxiliaryState, executeCommand });
         if (p2Res.success && p2Res.pointId) {
-          const res = executeCommand(
-            {
-              type: 'MEASURE_DISTANCE',
-              p1Id: stepP1.id!,
-              p2Id: p2Res.pointId
-            },
-            p2Res.updatedAuxiliaryState
-          );
+          const res = isReadOnlyRuler
+            ? executeCommand({
+                type: 'QUERY_DISTANCE',
+                p1Id: stepP1.id!,
+                p2Id: p2Res.pointId
+              })
+            : executeCommand(
+                {
+                  type: 'MEASURE_DISTANCE',
+                  p1Id: stepP1.id!,
+                  p2Id: p2Res.pointId
+                },
+                p2Res.updatedAuxiliaryState
+              );
           if (res.success) {
             handleCancelTool();
-          } else if (p2Res.isDynamic) {
+          } else if (!isReadOnlyRuler && p2Res.isDynamic) {
             rollbackDynamicPoint(p2Res.pointId, p2Res.updatedAuxiliaryState, executeCommand);
           }
         }
@@ -695,6 +747,7 @@ export const GeometryCanvas: React.FC<GeometryCanvasProps> = ({
     refEntity,
     lineCircleMode,
     executeCommand,
+    getPlaneTarget,
     showToast,
     handleCancelTool
   ]);

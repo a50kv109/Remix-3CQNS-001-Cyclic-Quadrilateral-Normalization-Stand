@@ -39,9 +39,15 @@ import {
 } from '../../research/checkpointBuffer';
 import { GeometryStateSnapshot } from '../../types/snapshot';
 import { createGeometryStateSnapshot } from '../../research/index';
+import {
+  authorizePlaneCommand,
+  PlaneGuardTarget,
+  PlaneGuardErrorCode
+} from '../../research/planeGuard';
 
 export type CommandExecutionStatus =
   | 'SUCCESS'
+  | 'FORBIDDEN'
   | 'INVALID_COMMAND'
   | 'MISSING_ENTITY'
   | 'INVALID_GEOMETRY'
@@ -70,6 +76,8 @@ export interface CommandExecutionContext {
   readonly bounds?: number;
   readonly geometryState?: UniversalGeometryState;
   readonly checkpointBuffer?: CheckpointBuffer;
+  /** Mandatory plane context for fail-closed Plane Guard authorization. */
+  readonly plane: PlaneGuardTarget;
 }
 
 export interface EntityMeasurementResult {
@@ -89,6 +97,7 @@ export interface CommandExecutionResult {
   readonly affectedEntityIds: readonly string[];
   readonly updatedAuxiliaryState: AuxiliaryState;
   readonly updatedGeometryState?: UniversalGeometryState;
+  readonly errorCode?: PlaneGuardErrorCode;
   readonly message?: string;
   readonly observation?: {
     readonly distanceMm?: number;
@@ -239,6 +248,23 @@ export function dispatchSemanticCommand(
   ctx: CommandExecutionContext
 ): CommandExecutionResult {
   const currentAux = ctx.auxiliaryState;
+  const rawCommandType = command?.type;
+
+  // Fail-closed centralized Plane Guard authorization BEFORE any command execution
+  const decision = authorizePlaneCommand(ctx?.plane, rawCommandType);
+  if (!decision.allowed) {
+    return {
+      status: 'FORBIDDEN',
+      commandType: (rawCommandType ?? 'SELECT') as SemanticCommandType,
+      success: false,
+      errorCode: decision.errorCode,
+      createdEntityIds: [],
+      affectedEntityIds: [],
+      updatedAuxiliaryState: currentAux,
+      updatedGeometryState: ctx?.geometryState,
+      message: decision.reason ?? `Command ${String(rawCommandType)} forbidden by Plane Guard`
+    };
+  }
 
   switch (command.type) {
     // ============================================================
@@ -421,6 +447,50 @@ export function dispatchSemanticCommand(
         updatedAuxiliaryState: updatedAux,
         message: `Distance ${label} = ${dist.toFixed(1)} mm`,
         observation: { distanceMm: dist }
+      };
+    }
+
+    // ============================================================
+    // 4b. QUERY_DISTANCE COMMAND (PURE READ-ONLY)
+    // ============================================================
+    case 'QUERY_DISTANCE': {
+      const p1 = resolvePoint(command.p1Id, ctx);
+      const p2 = resolvePoint(command.p2Id, ctx);
+
+      if (!p1 || !p2) {
+        return {
+          status: 'MISSING_ENTITY',
+          commandType: 'QUERY_DISTANCE',
+          success: false,
+          createdEntityIds: [],
+          affectedEntityIds: [],
+          updatedAuxiliaryState: currentAux,
+          updatedGeometryState: ctx.geometryState,
+          message: `Missing point entity: ${!p1 ? command.p1Id : command.p2Id}`
+        };
+      }
+
+      const dist = euclideanDistance(p1.x, p1.y, p2.x, p2.y);
+      const label = `d(${resolvePointLabel(command.p1Id, ctx)}, ${resolvePointLabel(command.p2Id, ctx)})`;
+
+      return {
+        status: 'SUCCESS',
+        commandType: 'QUERY_DISTANCE',
+        success: true,
+        createdEntityIds: [],
+        affectedEntityIds: [],
+        updatedAuxiliaryState: currentAux,
+        updatedGeometryState: ctx.geometryState,
+        message: `Distance ${label} = ${dist.toFixed(1)} mm`,
+        observation: { distanceMm: dist },
+        entityMeasurement: {
+          entityId: `dist_query_${command.p1Id}_${command.p2Id}`,
+          entityType: 'distance_query',
+          value: dist,
+          units: 'mm',
+          stateVersion: ctx.geometryState?.stateVersion ?? 0,
+          status: 'SUCCESS'
+        }
       };
     }
 

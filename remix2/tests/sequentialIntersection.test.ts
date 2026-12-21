@@ -45,7 +45,8 @@ describe('R3 Sequential Intersection & Candidate Scanner Suite', () => {
         baseChords: pres.chords,
         auxiliaryState: auxState,
         bounds: 240,
-        geometryState: geoState
+        geometryState: geoState,
+        plane: { planeId: 'PLANE_1', lifecycle: 'BUILDING' }
       };
     };
 

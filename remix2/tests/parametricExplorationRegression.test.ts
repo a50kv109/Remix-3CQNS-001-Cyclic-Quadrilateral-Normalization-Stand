@@ -39,7 +39,8 @@ function getContext(geo = initialGeometryState, aux = initialAuxiliaryState): Co
     circumcircle: { center: { id: 'O', x: 0, y: 0 }, radius },
     baseChords: activeChords,
     auxiliaryState: aux,
-    geometryState: geo
+    geometryState: geo,
+    plane: { planeId: 'PLANE_1', lifecycle: 'BUILDING' }
   };
 }
 
@@ -112,7 +113,8 @@ const validConfig: ExplorationConfig = {
   targetVertexId: 'A',
   startAngleDegrees: 40,
   endAngleDegrees: 80,
-  stepDegrees: 5
+  stepDegrees: 5,
+  plane: { planeId: 'PLANE_1', lifecycle: 'BUILDING' }
 };
 
 console.log('Running valid parametric sweep (40° -> 80°, step 5°)...');

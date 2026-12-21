@@ -16,6 +16,7 @@ export type SemanticCommandType =
   | 'CONSTRUCT_POINT'
   | 'CONSTRUCT_SEGMENT'
   | 'MEASURE_DISTANCE'
+  | 'QUERY_DISTANCE'
   | 'CONSTRUCT_COMPASS'
   | 'CONSTRUCT_LINE'
   | 'CONSTRUCT_CIRCLE'
@@ -57,6 +58,12 @@ export interface ConstructSegmentCommand {
 
 export interface MeasureDistanceCommand {
   readonly type: 'MEASURE_DISTANCE';
+  readonly p1Id: string;
+  readonly p2Id: string;
+}
+
+export interface QueryDistanceCommand {
+  readonly type: 'QUERY_DISTANCE';
   readonly p1Id: string;
   readonly p2Id: string;
 }
@@ -173,6 +180,7 @@ export type SemanticCommand =
   | ConstructPointCommand
   | ConstructSegmentCommand
   | MeasureDistanceCommand
+  | QueryDistanceCommand
   | ConstructCompassCommand
   | ConstructLineCommand
   | ConstructCircleCommand

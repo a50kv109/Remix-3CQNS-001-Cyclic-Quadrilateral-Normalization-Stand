@@ -32,7 +32,8 @@ function createContext(auxiliaryState: AuxiliaryState, bounds?: number): Command
     circumcircle: { center: { id: 'O', x: 0, y: 0 }, radius: R },
     baseChords: chords,
     auxiliaryState,
-    bounds // Notice: bounds may be undefined or varied
+    bounds, // Notice: bounds may be undefined or varied
+    plane: { planeId: 'PLANE_1', lifecycle: 'BUILDING' }
   };
 }
 

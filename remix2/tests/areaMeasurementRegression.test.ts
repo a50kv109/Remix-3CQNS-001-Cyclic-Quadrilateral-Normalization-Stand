@@ -36,7 +36,8 @@ function getContext(geo: UniversalGeometryState, aux = createEmptyAuxiliaryState
     circumcircle: { center: { id: 'O', x: 0, y: 0 }, radius },
     baseChords: activeChords,
     auxiliaryState: aux,
-    geometryState: geo
+    geometryState: geo,
+    plane: { planeId: 'PLANE_1', lifecycle: 'BUILDING' }
   };
 }
 
@@ -99,7 +100,8 @@ const sweepSnapshots = runParametricExploration({
   targetVertexId: 'A',
   startAngleDegrees: 40,
   endAngleDegrees: 80,
-  stepDegrees: 10
+  stepDegrees: 10,
+  plane: { planeId: 'PLANE_1', lifecycle: 'BUILDING' }
 });
 
 assert.equal(sweepSnapshots.length, 5, 'Sweep should produce 5 snapshots');

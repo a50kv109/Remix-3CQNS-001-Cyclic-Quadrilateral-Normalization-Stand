@@ -41,7 +41,8 @@ function getContext(geo = geometryState, aux = auxiliaryState): CommandExecution
     circumcircle: { center: { id: 'O', x: 0, y: 0 }, radius },
     baseChords: activeChords,
     auxiliaryState: aux,
-    geometryState: geo
+    geometryState: geo,
+    plane: { planeId: 'PLANE_1', lifecycle: 'BUILDING' }
   };
 }
 

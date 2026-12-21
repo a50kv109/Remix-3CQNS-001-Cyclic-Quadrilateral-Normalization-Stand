@@ -11,6 +11,11 @@ import { ResearchSession, PlaneSession } from '../ui/types/researchSession';
 import { GeometryStateSnapshot } from '../types/snapshot';
 import { createGeometryStateSnapshot } from './index';
 import { dispatchSemanticCommand, CommandExecutionContext } from '../ui/state/commandDispatcher';
+import {
+  authorizePlaneCommand,
+  PlaneGuardErrorCode,
+  PlaneGuardTarget
+} from './planeGuard';
 
 export type PlaneAddress = 'PLANE_1' | 'PLANE_2';
 
@@ -49,8 +54,7 @@ export interface AgentObservation {
 }
 
 export type AgentErrorCode =
-  | 'INVALID_PLANE'
-  | 'PLANE_FIXED_READ_ONLY'
+  | PlaneGuardErrorCode
   | 'CONCURRENCY_STATE_MISMATCH'
   | 'INVALID_COMMAND'
   | 'COMMAND_REJECTED';
@@ -108,22 +112,12 @@ export function getResearchSessionObservation(
 }
 
 /**
- * Helper to check if a command type mutates geometry/state.
+ * Build CommandExecutionContext for a target plane session with mandatory Plane Context.
  */
-function isMutationCommand(type: SemanticCommandType): boolean {
-  const readOnlyTypes: SemanticCommandType[] = [
-    'GET_ACTIVE_SNAPSHOT',
-    'GET_ENTITY_MEASUREMENT',
-    'GET_CHECKPOINT_INFO',
-    'MEASURE_DISTANCE'
-  ];
-  return !readOnlyTypes.includes(type);
-}
-
-/**
- * Build CommandExecutionContext for a target plane session.
- */
-function buildExecutionContext(planeSession: PlaneSession): CommandExecutionContext {
+function buildExecutionContext(
+  planeSession: PlaneSession,
+  plane: PlaneGuardTarget
+): CommandExecutionContext {
   const geoState = planeSession.geoState;
   const derivedVertices = geoState.getDerivedCartesianVertices();
   const cyclicInputs = geoState.canonicalInputs as any;
@@ -160,7 +154,8 @@ function buildExecutionContext(planeSession: PlaneSession): CommandExecutionCont
     },
     baseChords,
     auxiliaryState: planeSession.auxState,
-    geometryState: geoState
+    geometryState: geoState,
+    plane
   };
 }
 
@@ -201,6 +196,7 @@ export function dispatchAgentCommand(
 
   const targetPlaneSession = planeId === 'PLANE_1' ? session.plane1 : session.plane2;
   const targetLifecycle = planeId === 'PLANE_1' ? 'BUILDING' : session.plane2Lifecycle;
+  const planeTarget: PlaneGuardTarget = { planeId, lifecycle: targetLifecycle };
 
   // 1. Concurrency Check
   if (
@@ -219,22 +215,23 @@ export function dispatchAgentCommand(
     };
   }
 
-  // 2. Fixed Plane 2 Guard
-  if (planeId === 'PLANE_2' && session.plane2Lifecycle === 'FIXED' && isMutationCommand(agentCommand.command.type)) {
+  // 2. Centralized Plane Guard Authorization (single source of truth in planeGuard.ts)
+  const decision = authorizePlaneCommand(planeTarget, agentCommand.command.type);
+  if (!decision.allowed) {
     return {
       updatedSession: session,
       result: {
         success: false,
         planeId,
         commandType: agentCommand.command.type,
-        errorCode: 'PLANE_FIXED_READ_ONLY',
-        message: 'Plane 2 is FIXED and protected against canonical mutation'
+        errorCode: decision.errorCode ?? 'PLANE_FIXED_READ_ONLY',
+        message: decision.reason ?? `Command ${agentCommand.command.type} rejected by Plane Guard`
       }
     };
   }
 
-  // 3. Dispatch to CommandDispatcher
-  const execContext = buildExecutionContext(targetPlaneSession);
+  // 3. Dispatch to CommandDispatcher (with mandatory plane context)
+  const execContext = buildExecutionContext(targetPlaneSession, planeTarget);
   const dispatchResult = dispatchSemanticCommand(agentCommand.command, execContext);
 
   if (dispatchResult.status !== 'SUCCESS' || !dispatchResult.success) {
@@ -244,7 +241,7 @@ export function dispatchAgentCommand(
         success: false,
         planeId,
         commandType: agentCommand.command.type,
-        errorCode: 'COMMAND_REJECTED',
+        errorCode: dispatchResult.errorCode ?? 'COMMAND_REJECTED',
         message: dispatchResult.message || `Command ${agentCommand.command.type} rejected by dispatcher`
       }
     };

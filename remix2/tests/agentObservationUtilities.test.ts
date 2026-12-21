@@ -47,7 +47,8 @@ function buildContext(geoState: UniversalGeometryState, auxState: any): CommandE
     circumcircle: { center: { id: 'O', x: 0, y: 0 }, radius: 160 },
     baseChords,
     auxiliaryState: auxState,
-    geometryState: geoState
+    geometryState: geoState,
+    plane: { planeId: 'PLANE_1', lifecycle: 'BUILDING' }
   };
 }
 
