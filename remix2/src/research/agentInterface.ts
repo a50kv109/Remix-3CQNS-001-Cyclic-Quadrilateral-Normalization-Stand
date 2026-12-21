@@ -208,24 +208,7 @@ export function dispatchAgentCommand(
   const targetLifecycle = planeId === 'PLANE_1' ? 'BUILDING' : session.plane2Lifecycle;
   const planeTarget: PlaneGuardTarget = { planeId, lifecycle: targetLifecycle };
 
-  // 1. Concurrency Check
-  if (
-    agentCommand.expectedStateVersion !== undefined &&
-    agentCommand.expectedStateVersion !== targetPlaneSession.geoState.stateVersion
-  ) {
-    return {
-      updatedSession: session,
-      result: {
-        success: false,
-        planeId,
-        commandType: agentCommand.command.type,
-        errorCode: 'CONCURRENCY_STATE_MISMATCH',
-        message: `State version mismatch on ${planeId}: expected ${agentCommand.expectedStateVersion}, found ${targetPlaneSession.geoState.stateVersion}`
-      }
-    };
-  }
-
-  // 2. Centralized Plane Guard Authorization (single source of truth in planeGuard.ts)
+  // 1. Centralized Plane Guard Authorization (classification & permission check BEFORE concurrency check)
   const decision = authorizePlaneCommand(planeTarget, agentCommand.command.type);
   if (!decision.allowed) {
     return {
@@ -236,6 +219,23 @@ export function dispatchAgentCommand(
         commandType: reportedCommandType,
         errorCode: decision.errorCode ?? 'PLANE_FIXED_READ_ONLY',
         message: decision.reason ?? `Command ${String(agentCommand.command.type)} rejected by Plane Guard`
+      }
+    };
+  }
+
+  // 2. Concurrency Check (only for known, authorized commands)
+  if (
+    agentCommand.expectedStateVersion !== undefined &&
+    agentCommand.expectedStateVersion !== targetPlaneSession.geoState.stateVersion
+  ) {
+    return {
+      updatedSession: session,
+      result: {
+        success: false,
+        planeId,
+        commandType: reportedCommandType,
+        errorCode: 'CONCURRENCY_STATE_MISMATCH',
+        message: `State version mismatch on ${planeId}: expected ${agentCommand.expectedStateVersion}, found ${targetPlaneSession.geoState.stateVersion}`
       }
     };
   }

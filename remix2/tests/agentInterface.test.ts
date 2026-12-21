@@ -217,11 +217,39 @@ try {
     planeId: 'PLANE_1',
     command: { type: 'NON_EXISTENT_AGENT_COMMAND' }
   };
-  const { result: resultM3 } = dispatchAgentCommand(sessionAfterF, unknownCmdPayload);
+  const { updatedSession: sessionM3, result: resultM3 } = dispatchAgentCommand(sessionAfterF, unknownCmdPayload);
   assert.strictEqual(resultM3.success, false);
   assert.strictEqual(resultM3.errorCode, 'UNKNOWN_COMMAND');
   assert.strictEqual(resultM3.commandType, null);
-  console.log("✓ Test M: Invalid and rejected commands return deterministic AgentExecutionResult errors with honest commandType.");
+  assert.notStrictEqual(resultM3.commandType, 'NON_EXISTENT_AGENT_COMMAND');
+  assert.strictEqual(sessionM3, sessionAfterF);
+
+  // Unknown command + mismatched expectedStateVersion -> UNKNOWN_COMMAND & commandType: null (NOT CONCURRENCY_STATE_MISMATCH)
+  const unknownCmdStaleVersion: any = {
+    planeId: 'PLANE_1',
+    expectedStateVersion: sessionAfterF.plane1.geoState.stateVersion + 999,
+    command: { type: 'NOT_A_REAL_COMMAND' }
+  };
+  const { updatedSession: sessionM4, result: resultM4 } = dispatchAgentCommand(sessionAfterF, unknownCmdStaleVersion);
+  assert.strictEqual(resultM4.success, false);
+  assert.strictEqual(resultM4.errorCode, 'UNKNOWN_COMMAND');
+  assert.strictEqual(resultM4.commandType, null);
+  assert.notStrictEqual(resultM4.commandType, 'NOT_A_REAL_COMMAND');
+  assert.strictEqual(sessionM4, sessionAfterF);
+
+  // Known allowed command + mismatched expectedStateVersion -> CONCURRENCY_STATE_MISMATCH & real commandType
+  const knownCmdStaleVersion: AgentCommand = {
+    planeId: 'PLANE_1',
+    expectedStateVersion: sessionAfterF.plane1.geoState.stateVersion + 999,
+    command: { type: 'CONSTRUCT_POINT', x: 10, y: 10, pointType: 'free' }
+  };
+  const { updatedSession: sessionM5, result: resultM5 } = dispatchAgentCommand(sessionAfterF, knownCmdStaleVersion);
+  assert.strictEqual(resultM5.success, false);
+  assert.strictEqual(resultM5.errorCode, 'CONCURRENCY_STATE_MISMATCH');
+  assert.strictEqual(resultM5.commandType, 'CONSTRUCT_POINT');
+  assert.strictEqual(sessionM5, sessionAfterF);
+
+  console.log("✓ Test M: Invalid, unknown, and stale-version commands return deterministic AgentExecutionResult errors with honest commandType and unchanged session.");
 
   console.log("\n🎉 ALL REMIX 3 AGENT INTERFACE TESTS PASSED SUCCESSFULLY! 🎉\n");
 } catch (error) {
